@@ -1,0 +1,8 @@
+tools/.venv/
+tools/data/
+__pycache__/
+# sorties Higgsfield brutes (régénérables depuis textures_manifest.json, ~60 Mo)
+assets/textures/raw/
+assets/models/raw/
+# aperçus de tuilage (régénérés par tools/textures/process.py, ~38 Mo)
+tools/textures/*.png

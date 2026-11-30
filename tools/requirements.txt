@@ -1,0 +1,8 @@
+requests
+shapely>=2
+numpy
+matplotlib
+# phases 2-4 (footprints VIDA, relief Copernicus) :
+scipy
+rasterio
+duckdb

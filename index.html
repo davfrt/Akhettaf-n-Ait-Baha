@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taxi n'Ait Baha</title>
+<style>
+  :root { --yellow:#ffcc1f; --ink:#1b1d24; --panel:rgba(20,22,30,.72); --green:#3ddc84; --red:#ff4d4d; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; overflow:hidden; background:#9fd4f0; color:#fff; user-select:none;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  #game canvas { display:block; }
+
+  .hud { position:fixed; pointer-events:none; font-weight:700; text-shadow:0 2px 4px rgba(0,0,0,.5); display:none; }
+  body.playing .hud { display:block; }
+  #status { top:16px; left:16px; background:var(--panel); padding:10px 14px; border-radius:10px; font-size:16px; line-height:1.35; }
+  #status small { display:block; font-weight:500; opacity:.85; font-size:13px; }
+  #timerBox { top:12px; left:50%; transform:translateX(-50%); text-align:center; }
+  #timer { font-size:44px; font-variant-numeric:tabular-nums; }
+  #timer.low { color:var(--red); }
+  #timerBar { width:220px; height:8px; background:rgba(0,0,0,.35); border-radius:4px; overflow:hidden; margin:2px auto 0; }
+  #timerFill { height:100%; background:var(--yellow); width:100%; }
+  #timer.low + #timerBar #timerFill { background:var(--red); }
+  #money { top:16px; right:16px; background:var(--panel); padding:10px 16px; border-radius:10px; font-size:26px; color:var(--yellow); text-align:right; }
+  #money small { display:block; font-size:13px; color:#fff; opacity:.85; font-weight:500; }
+  #speed { bottom:16px; right:16px; background:var(--panel); padding:8px 14px; border-radius:10px; font-size:28px; font-variant-numeric:tabular-nums; }
+  #speed span { font-size:14px; opacity:.8; }
+  #hint { bottom:28px; left:50%; transform:translateX(-50%); background:var(--panel); padding:8px 16px; border-radius:20px; font-size:16px; text-align:center; min-width:250px; visibility:hidden; }
+  #hintBar { height:6px; border-radius:3px; background:rgba(255,255,255,.2); margin-top:6px; overflow:hidden; }
+  #hintFill { height:100%; width:0; background:var(--green); }
+
+  #flash { position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity .4s; }
+  .float { position:fixed; left:50%; top:40%; font-size:42px; font-weight:800; color:var(--green); text-align:center;
+    text-shadow:0 3px 6px rgba(0,0,0,.6); pointer-events:none; animation:floatUp 1.5s ease-out forwards; white-space:nowrap; }
+  .float small { display:block; font-size:20px; color:var(--yellow); }
+  @keyframes floatUp {
+    0%   { opacity:0; transform:translate(-50%,20px) scale(.8); }
+    15%  { opacity:1; transform:translate(-50%,0) scale(1.1); }
+    100% { opacity:0; transform:translate(-50%,-90px) scale(1); }
+  }
+
+  .screen { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(15,18,28,.5); backdrop-filter:blur(3px); padding:16px; }
+  .screen.show { display:flex; }
+  .card { background:#1d2030; border-radius:18px; padding:28px 32px; max-width:470px; width:100%; text-align:center;
+    box-shadow:0 20px 60px rgba(0,0,0,.45); border-top:6px solid var(--yellow); }
+  h1 { font-size:clamp(28px, 8vw, 40px); letter-spacing:1px; color:var(--yellow); font-weight:900; }
+  h1 span { color:#fff; }
+  h2 { font-size:30px; margin-bottom:4px; }
+  .sub { opacity:.88; margin:8px 0 18px; line-height:1.5; }
+  .rules { text-align:left; font-size:14px; line-height:1.55; background:#262a3d; border-radius:10px; padding:10px 14px; margin-bottom:16px; }
+  .keys { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; text-align:left; margin:0 auto 20px; max-width:330px; font-size:14px; }
+  kbd { background:#33384d; border-radius:5px; padding:2px 7px; font-family:inherit; font-size:13px; border-bottom:2px solid #15171f; white-space:nowrap; }
+  button { background:var(--yellow); color:var(--ink); border:0; border-radius:12px; padding:14px 40px; font-size:20px; font-weight:800; cursor:pointer; transition:transform .1s; }
+  button:hover { transform:scale(1.05); }
+  .best { margin-top:14px; opacity:.8; font-size:14px; }
+  .stats { display:flex; justify-content:center; gap:28px; margin:16px 0 22px; }
+  .stats div { font-size:13px; opacity:.9; }
+  .stats b { display:block; font-size:30px; color:var(--yellow); }
+  .newbest { color:var(--green); font-weight:800; margin-bottom:12px; display:none; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="game"></div>
+
+<!-- HUD -->
+<div id="status" class="hud">Cherche un client<small>—</small></div>
+<div id="timerBox" class="hud"><div id="timer">60.0</div><div id="timerBar"><div id="timerFill"></div></div></div>
+<div id="money" class="hud">0 $<small>0 course</small></div>
+<div id="speed" class="hud">0 <span>km/h</span></div>
+<div id="hint" class="hud"><span id="hintText">Arrête-toi dans la zone</span><div id="hintBar"><div id="hintFill"></div></div></div>
+<div id="flash"></div>
+
+<!-- Écran titre -->
+<div id="titleScreen" class="screen show">
+  <div class="card">
+    <h1>TAXI <span>N'AIT BAHA</span></h1>
+    <p class="sub">Récupère les clients, dépose-les à temps et gagne un maximum d'argent.</p>
+    <div class="rules">
+      ⏱ Chaque course dure <b>60 s maximum</b> — arrive trop tard et c'est fini.<br>
+      💥 Touche un immeuble et c'est fini.<br>
+      🟢 Arrête-toi dans la zone verte pour faire monter le client,<br>
+      🟡 puis dans la zone jaune pour le déposer. Vite = pourboire !
+    </div>
+    <div class="keys">
+      <span><kbd>Z</kbd>/<kbd>W</kbd> <kbd>↑</kbd></span><span>Accélérer</span>
+      <span><kbd>S</kbd> <kbd>↓</kbd></span><span>Freiner / marche arrière</span>
+      <span><kbd>Q</kbd>/<kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd><kbd>→</kbd></span><span>Tourner</span>
+      <span><kbd>Espace</kbd></span><span>Frein à main</span>
+      <span><kbd>Échap</kbd></span><span>Pause</span>
+    </div>
+    <button id="playBtn">Jouer</button>
+    <div class="best" id="bestTitle">Meilleur score : 0 $</div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="pauseScreen" class="screen">
+  <div class="card"><h2>Pause</h2><p class="sub">Appuie sur <kbd>Échap</kbd> pour reprendre.</p><button id="resumeBtn">Reprendre</button></div>
+</div>
+
+<!-- Fin de partie -->
+<div id="endScreen" class="screen">
+  <div class="card">
+    <h2 id="endTitle">Accident !</h2>
+    <p class="sub" id="endReason"></p>
+    <div class="stats">
+      <div><b id="endMoney">0 $</b>Argent gagné</div>
+      <div><b id="endRides">0</b>Courses</div>
+      <div><b id="endBest">0 $</b>Record</div>
+    </div>
+    <div class="newbest" id="newBest">🏆 Nouveau record !</div>
+    <button id="replayBtn">Rejouer</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================
+   CONSTANTES (réglage du gameplay)
+   ============================================================ */
+const CFG = {
+  SEED: 1337,
+  BLOCKS: 5,          // ville 5 x 5 blocs
+  BLOCK: 32,          // taille d'un bloc (m)
+  ROAD: 12,           // largeur des routes (m)
+  SIDEWALK: 3,        // trottoir autour de chaque bloc (m)
+
+  MAX_SPEED: 17,      // m/s (~61 km/h)
+  MAX_REV: 6,
+  ACCEL: 13,
+  BRAKE: 26,
+  FRICTION: 0.55,
+  COAST: 0.8,
+  TURN_RATE: 2.3,     // rad/s à pleine vitesse
+  HANDBRAKE_DRAG: 1.8,
+  HANDBRAKE_TURN: 1.6,
+  CAR_W: 1.7, CAR_L: 3.4,
+
+  ZONE_R: 4.2,
+  STOP_SPEED: 2,      // m/s pour être considéré "à l'arrêt"
+  BOARD_TIME: 1.0,
+  DROP_TIME: 0.6,
+
+  RIDE_MAX: 60,       // une course ne dure jamais plus de 60 s
+  RIDE_MIN: 15,
+  FAST_BONUS_RATIO: 0.35, // s'il reste >= 35 % du chrono : +50 %
+};
+const CELL = CFG.BLOCK + CFG.ROAD;
+const SIZE = CFG.BLOCKS * CFG.BLOCK + (CFG.BLOCKS + 1) * CFG.ROAD;
+const HALF = SIZE / 2;
+const blockCenter = i => -HALF + CFG.ROAD + CFG.BLOCK / 2 + i * CELL;
+const roadCenter  = i => -HALF + CFG.ROAD / 2 + i * CELL;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ============================================================
+   initScene : renderer, caméra, lumières
+   ============================================================ */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('game').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fd4f0);
+scene.fog = new THREE.Fog(0x9fd4f0, 90, 280);
+
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 700);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x7a9a6a, 1.3));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 320 });
+sun.shadow.bias = -0.0006;
+scene.add(sun, sun.target);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ============================================================
+   buildCity : routes, blocs, immeubles, points de prise en charge
+   ============================================================ */
+const buildings = [];  // AABB {minX,maxX,minZ,maxZ}
+const spots = [];      // {zone: Vector3 (sur la route), client: Vector3 (trottoir)}
+
+function makeWindowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#5d7391';
+  for (const x of [8, 38]) for (const y of [10, 40]) g.fillRect(x, y, 18, 16);
+  g.fillStyle = 'rgba(255,255,255,.35)';
+  for (const x of [8, 38]) for (const y of [10, 40]) g.fillRect(x, y, 18, 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+function buildCity(seed) {
+  const rng = mulberry32(seed);
+  const winTex = makeWindowTexture();
+
+  // Sol (herbe) + bitume de la ville
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshLambertMaterial({ color: 0x8cc47a }));
+  grass.rotation.x = -Math.PI / 2; grass.position.y = -0.03; grass.receiveShadow = true;
+  scene.add(grass);
+  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(SIZE + 2, SIZE + 2), new THREE.MeshLambertMaterial({ color: 0x4a4d55 }));
+  asphalt.rotation.x = -Math.PI / 2; asphalt.receiveShadow = true;
+  scene.add(asphalt);
+
+  // Marquage central (pointillés) en InstancedMesh
+  const dashes = [];
+  for (let i = 0; i <= CFG.BLOCKS; i++) {
+    const rc = roadCenter(i);
+    for (let s = -HALF + 3; s < HALF; s += 6) {
+      const nearCross = [...Array(CFG.BLOCKS + 1).keys()].some(k => Math.abs(s - roadCenter(k)) < CFG.ROAD / 2 + 1);
+      if (nearCross) continue;
+      dashes.push([rc, s, 0], [s, rc, Math.PI / 2]);
+    }
+  }
+  const dashMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.25, 0.02, 2.6), new THREE.MeshBasicMaterial({ color: 0xf2f2f2 }), dashes.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+  dashes.forEach(([x, z, r], idx) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r);
+    m.compose(new THREE.Vector3(x, 0.02, z), q, one);
+    dashMesh.setMatrixAt(idx, m);
+  });
+  scene.add(dashMesh);
+
+  // Muret de bord de carte (décor ; le taxi est bloqué juste avant)
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0xd9d4c7 });
+  for (const [x, z, w, d] of [[0, HALF + 1, SIZE + 4, 1], [0, -HALF - 1, SIZE + 4, 1], [HALF + 1, 0, 1, SIZE + 4], [-HALF - 1, 0, 1, SIZE + 4]]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 0.8, d), wallMat);
+    wall.position.set(x, 0.4, z); wall.receiveShadow = true;
+    scene.add(wall);
+  }
+
+  const palette = [0xf4a6a6, 0xa6c8f4, 0xb5e3b0, 0xf6d79a, 0xd3b5f0, 0xf2c1dc, 0xa9e1e0, 0xe8dcc4];
+  const sidewalkGeo = new THREE.BoxGeometry(CFG.BLOCK, 0.25, CFG.BLOCK);
+  const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0xd8d3c6 });
+  const lotGeo = new THREE.BoxGeometry(CFG.BLOCK - 2 * CFG.SIDEWALK, 0.06, CFG.BLOCK - 2 * CFG.SIDEWALK);
+  const lotMat = new THREE.MeshLambertMaterial({ color: 0xb7b09f });
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0x8a8f99 });
+  const inner = CFG.BLOCK / 2 - CFG.SIDEWALK; // 13 m
+
+  function addBuilding(cx, cz, x0, x1, z0, z1, h) {
+    const w = x1 - x0, d = z1 - z0;
+    const color = palette[Math.floor(rng() * palette.length)];
+    const side = (rep) => {
+      const t = winTex.clone(); t.needsUpdate = true;
+      t.repeat.set(Math.max(1, Math.round(rep / 5)), Math.max(1, Math.round(h / 5)));
+      return new THREE.MeshLambertMaterial({ color, map: t });
+    };
+    const matX = side(d), matZ = side(w), top = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.85) });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [matX, matX, top, top, matZ, matZ]);
+    mesh.position.set(cx + (x0 + x1) / 2, 0.25 + h / 2, cz + (z0 + z1) / 2);
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    if (rng() < 0.6) { // petit bloc technique sur le toit
+      const r = new THREE.Mesh(new THREE.BoxGeometry(w * 0.3, 1.5, d * 0.3), roofMat);
+      r.position.set(mesh.position.x + (rng() - 0.5) * w * 0.4, 0.25 + h + 0.75, mesh.position.z + (rng() - 0.5) * d * 0.4);
+      r.castShadow = true; scene.add(r);
+    }
+    buildings.push({ minX: cx + x0, maxX: cx + x1, minZ: cz + z0, maxZ: cz + z1 });
+  }
+
+  for (let i = 0; i < CFG.BLOCKS; i++) for (let j = 0; j < CFG.BLOCKS; j++) {
+    const cx = blockCenter(i), cz = blockCenter(j);
+    const sw = new THREE.Mesh(sidewalkGeo, sidewalkMat); sw.position.set(cx, 0.125, cz); sw.receiveShadow = true; scene.add(sw);
+    const lot = new THREE.Mesh(lotGeo, lotMat); lot.position.set(cx, 0.28, cz); lot.receiveShadow = true; scene.add(lot);
+
+    const centrality = 1 - Math.max(Math.abs(i - 2), Math.abs(j - 2)) / 3;
+    const height = () => 8 + rng() * 18 + centrality * 22 * rng();
+    const shrink = () => rng() * 2.5;
+    const layout = rng();
+    if (layout < 0.25) {                     // 1 immeuble
+      const a = inner - 1 - shrink(), b = inner - 1 - shrink();
+      addBuilding(cx, cz, -a, a, -b, b, height() + 8);
+    } else if (layout < 0.6) {               // 2 immeubles
+      if (rng() < 0.5) {
+        addBuilding(cx, cz, -inner + shrink(), -1, -inner + shrink(), inner - shrink(), height());
+        addBuilding(cx, cz, 1, inner - shrink(), -inner + shrink(), inner - shrink(), height());
+      } else {
+        addBuilding(cx, cz, -inner + shrink(), inner - shrink(), -inner + shrink(), -1, height());
+        addBuilding(cx, cz, -inner + shrink(), inner - shrink(), 1, inner - shrink(), height());
+      }
+    } else {                                 // 3 ou 4 immeubles
+      const quads = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+      const skip = rng() < 0.4 ? Math.floor(rng() * 4) : -1;
+      quads.forEach(([sx, sz], k) => {
+        if (k === skip) return;
+        const a0 = 1, a1 = inner - shrink(), b0 = 1, b1 = inner - shrink();
+        const xs = sx > 0 ? [a0, a1] : [-a1, -a0];
+        const zs = sz > 0 ? [b0, b1] : [-b1, -b0];
+        addBuilding(cx, cz, xs[0], xs[1], zs[0], zs[1], height());
+      });
+    }
+
+    // Points de prise en charge : 2 par côté de bloc
+    for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const tx = -nz, tz = nx;
+      for (const off of [-8, 8]) {
+        spots.push({
+          zone:   new THREE.Vector3(cx + nx * (CFG.BLOCK / 2 + 3) + tx * off, 0, cz + nz * (CFG.BLOCK / 2 + 3) + tz * off),
+          client: new THREE.Vector3(cx + nx * (CFG.BLOCK / 2 - 1.3) + tx * off, 0.25, cz + nz * (CFG.BLOCK / 2 - 1.3) + tz * off),
+        });
+      }
+    }
+  }
+}
+buildCity(CFG.SEED);
+
+/* ============================================================
+   Taxi : modèle, clavier, physique arcade, collisions
+   ============================================================ */
+function buildTaxi() {
+  const g = new THREE.Group();
+  const yellow = new THREE.MeshLambertMaterial({ color: 0xffc81a });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x23262e });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x6fa8d6 });
+  const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+
+  add(new THREE.BoxGeometry(1.7, 0.55, 3.4), yellow, 0, 0.6, 0);
+  add(new THREE.BoxGeometry(1.5, 0.5, 1.7), glass, 0, 1.12, -0.2);
+  add(new THREE.BoxGeometry(1.52, 0.08, 1.72), yellow, 0, 1.4, -0.2);
+  // damier
+  add(new THREE.BoxGeometry(1.72, 0.12, 0.6), dark, 0, 0.72, 0.6).scale.set(1, 1, 0.5);
+
+  // enseigne TAXI
+  const c = document.createElement('canvas'); c.width = 128; c.height = 48;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff7d1'; ctx.fillRect(0, 0, 128, 48);
+  ctx.fillStyle = '#1b1d24'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('TAXI', 64, 26);
+  const signTex = new THREE.CanvasTexture(c); signTex.colorSpace = THREE.SRGBColorSpace;
+  const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+  const plain = new THREE.MeshBasicMaterial({ color: 0xfff7d1 });
+  add(new THREE.BoxGeometry(0.8, 0.28, 0.32), [plain, plain, plain, plain, signMat, signMat], 0, 1.58, -0.2);
+
+  // phares / feux
+  const head = new THREE.MeshBasicMaterial({ color: 0xfffbe0 }), tail = new THREE.MeshBasicMaterial({ color: 0xff3030 });
+  for (const s of [-0.55, 0.55]) { add(new THREE.BoxGeometry(0.35, 0.18, 0.05), head, s, 0.66, 1.71); add(new THREE.BoxGeometry(0.35, 0.15, 0.05), tail, s, 0.66, -1.71); }
+
+  // roues
+  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.3, 14); wheelGeo.rotateZ(Math.PI / 2);
+  g.userData.wheels = [];
+  g.userData.frontWheels = [];
+  for (const [x, z] of [[-0.85, 1.1], [0.85, 1.1], [-0.85, -1.1], [0.85, -1.1]]) {
+    const pivot = new THREE.Group(); pivot.position.set(x, 0.36, z); g.add(pivot);
+    const w = new THREE.Mesh(wheelGeo, dark); w.castShadow = true; pivot.add(w);
+    g.userData.wheels.push(w);
+    if (z > 0) g.userData.frontWheels.push(pivot);
+  }
+  return g;
+}
+
+const SPAWN = { x: roadCenter(2), z: roadCenter(2), heading: 0 };
+const taxi = { pos: new THREE.Vector3(), heading: 0, speed: 0, steer: 0, body: buildTaxi(), root: new THREE.Group() };
+taxi.root.add(taxi.body);
+scene.add(taxi.root);
+
+const keys = {};
+addEventListener('keydown', e => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Escape' && !e.repeat) togglePause();
+  keys[e.code] = true;
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (game.state === 'play') togglePause(); });
+
+// SAT : rectangle orienté du taxi contre AABB d'immeuble
+function carHitsBox(px, pz, h, b) {
+  const hw = CFG.CAR_W / 2, hl = CFG.CAR_L / 2;
+  const fx = Math.sin(h), fz = Math.cos(h), rx = fz, rz = -fx;
+  const bhx = (b.maxX - b.minX) / 2, bhz = (b.maxZ - b.minZ) / 2;
+  const dx = (b.minX + b.maxX) / 2 - px, dz = (b.minZ + b.maxZ) / 2 - pz;
+  if (Math.abs(dx) > bhx + Math.abs(rx) * hw + Math.abs(fx) * hl) return false;
+  if (Math.abs(dz) > bhz + Math.abs(rz) * hw + Math.abs(fz) * hl) return false;
+  if (Math.abs(dx * fx + dz * fz) > hl + Math.abs(fx) * bhx + Math.abs(fz) * bhz) return false;
+  if (Math.abs(dx * rx + dz * rz) > hw + Math.abs(rx) * bhx + Math.abs(rz) * bhz) return false;
+  return true;
+}
+
+function updateTaxi(dt) {
+  const up = keys.KeyW || keys.ArrowUp, down = keys.KeyS || keys.ArrowDown;
+  const left = keys.KeyA || keys.ArrowLeft, right = keys.KeyD || keys.ArrowRight;
+  const hb = keys.Space;
+
+  let acc = 0;
+  if (up) acc += CFG.ACCEL;
+  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE : CFG.ACCEL * 0.7;
+  taxi.speed += acc * dt;
+  taxi.speed *= 1 - CFG.FRICTION * dt;
+  if (!up && !down) taxi.speed *= 1 - CFG.COAST * dt;
+  if (hb) taxi.speed *= 1 - CFG.HANDBRAKE_DRAG * dt;
+  taxi.speed = clamp(taxi.speed, -CFG.MAX_REV, CFG.MAX_SPEED);
+  if (!up && !down && Math.abs(taxi.speed) < 0.15) taxi.speed = 0;
+
+  const steerIn = (left ? 1 : 0) - (right ? 1 : 0);
+  taxi.steer += (steerIn - taxi.steer) * Math.min(1, dt * 10);
+  const f = clamp(taxi.speed / 5, -1, 1);
+  taxi.heading += taxi.steer * CFG.TURN_RATE * (hb ? CFG.HANDBRAKE_TURN : 1) * f * dt;
+
+  taxi.pos.x += Math.sin(taxi.heading) * taxi.speed * dt;
+  taxi.pos.z += Math.cos(taxi.heading) * taxi.speed * dt;
+
+  // bord de carte : on bloque
+  const lim = HALF - 1.9;
+  if (Math.abs(taxi.pos.x) > lim || Math.abs(taxi.pos.z) > lim) {
+    taxi.pos.x = clamp(taxi.pos.x, -lim, lim);
+    taxi.pos.z = clamp(taxi.pos.z, -lim, lim);
+    taxi.speed *= 0.3;
+  }
+
+  // immeuble touché = partie perdue
+  for (const b of buildings) {
+    if (carHitsBox(taxi.pos.x, taxi.pos.z, taxi.heading, b)) { gameOver('crash'); break; }
+  }
+
+  // visuel
+  taxi.root.position.copy(taxi.pos);
+  taxi.root.rotation.y = taxi.heading;
+  taxi.body.rotation.z = -taxi.steer * f * 0.06 * (hb ? 2 : 1);
+  taxi.body.rotation.x = -clamp(acc, -20, 20) * 0.0025;
+  for (const w of taxi.body.userData.wheels) w.rotation.x += taxi.speed * dt / 0.36;
+  for (const p of taxi.body.userData.frontWheels) p.rotation.y = taxi.steer * 0.45;
+}
+
+/* ============================================================
+   RideManager : client, zones, flèche, paiement, chrono par course
+   ============================================================ */
+function makeMarker(color) {
+  const g = new THREE.Group();
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(CFG.ZONE_R, CFG.ZONE_R, 26, 32, 1, true),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+  beam.position.y = 13;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(CFG.ZONE_R - 0.4, CFG.ZONE_R, 40),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(CFG.ZONE_R - 0.4, 40),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, depthWrite: false }));
+  disc.rotation.x = -Math.PI / 2; disc.position.y = 0.04;
+  g.add(beam, ring, disc);
+  g.userData.beam = beam;
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+const pickupMarker = makeMarker(0x3ddc84);
+const destMarker = makeMarker(0xffcc1f);
+
+const client = new THREE.Group();
+{
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 0.8, 4, 10), new THREE.MeshLambertMaterial({ color: 0xe05a7a }));
+  body.position.y = 0.78; body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), new THREE.MeshLambertMaterial({ color: 0xf1c7a0 }));
+  head.position.y = 1.6; head.castShadow = true;
+  client.add(body, head);
+  client.userData.body = body;
+  client.visible = false;
+  scene.add(client);
+}
+
+const arrowShape = new THREE.Shape();
+arrowShape.moveTo(0, 1.3); arrowShape.lineTo(0.9, 0.1); arrowShape.lineTo(0.35, 0.1); arrowShape.lineTo(0.35, -1.0);
+arrowShape.lineTo(-0.35, -1.0); arrowShape.lineTo(-0.35, 0.1); arrowShape.lineTo(-0.9, 0.1); arrowShape.closePath();
+const arrowGeo = new THREE.ExtrudeGeometry(arrowShape, { depth: 0.25, bevelEnabled: false });
+arrowGeo.rotateX(Math.PI / 2); // à plat, pointe vers +z
+const arrow = new THREE.Mesh(arrowGeo, new THREE.MeshLambertMaterial({ color: 0x3ddc84, emissive: 0x114422 }));
+arrow.castShadow = true; arrow.visible = false;
+scene.add(arrow);
+
+const game = {
+  state: 'title',   // title | play | paused | dying | over
+  money: 0, rides: 0,
+  phase: 'pickup',  // pickup | dropoff
+  ride: null,
+  timeLeft: 0, timeAllot: 0,
+  hold: 0, dying: 0, shake: 0, reason: '',
+};
+
+const manh = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
+const rand = arr => arr[Math.floor(Math.random() * arr.length)];
+
+function planRide() {
+  const vRef = 8 + Math.min(game.rides * 0.35, 5);          // le chrono se resserre course après course
+  const minTrip = Math.min(50 + game.rides * 10, 150);      // destinations de plus en plus lointaines
+  const estimate = (d1, d2) => (d1 + d2) / vRef + 4;
+  for (let k = 0; k < 600; k++) {
+    const a = rand(spots), b = rand(spots);
+    const d1 = manh(taxi.pos, a.zone), d2 = manh(a.zone, b.zone), straight = a.zone.distanceTo(b.zone);
+    if (d1 < 20 || d1 > 110 || straight < minTrip) continue;
+    const t = estimate(d1, d2);
+    if (t > CFG.RIDE_MAX) continue;
+    return { a, b, straight, time: Math.round(clamp(t, CFG.RIDE_MIN, CFG.RIDE_MAX)) };
+  }
+  // repli : trajet court garanti
+  const a = spots.filter(s => manh(taxi.pos, s.zone) > 20).sort((x, y) => manh(taxi.pos, x.zone) - manh(taxi.pos, y.zone))[0];
+  const b = spots.filter(s => a.zone.distanceTo(s.zone) > 40).sort((x, y) => manh(a.zone, x.zone) - manh(a.zone, y.zone))[0];
+  return { a, b, straight: a.zone.distanceTo(b.zone), time: CFG.RIDE_MAX };
+}
+
+function newRide() {
+  const r = planRide();
+  game.ride = r;
+  game.phase = 'pickup';
+  game.timeAllot = game.timeLeft = r.time;
+  game.hold = 0;
+  client.position.copy(r.a.client);
+  client.userData.body.material.color.setHSL(Math.random(), 0.6, 0.55);
+  client.visible = true;
+  pickupMarker.position.copy(r.a.zone); pickupMarker.visible = true;
+  destMarker.visible = false;
+  arrow.material.color.set(0x3ddc84); arrow.material.emissive.set(0x114422);
+}
+
+function onBoard() {
+  game.phase = 'dropoff';
+  game.hold = 0;
+  client.visible = false;
+  pickupMarker.visible = false;
+  destMarker.position.copy(game.ride.b.zone); destMarker.visible = true;
+  arrow.material.color.set(0xffcc1f); arrow.material.emissive.set(0x443300);
+  flash('#3ddc84', 0.25);
+}
+
+function onDropoff() {
+  const fare = Math.round(10 + game.ride.straight * 0.12);
+  const fast = game.timeLeft / game.timeAllot >= CFG.FAST_BONUS_RATIO;
+  const bonus = fast ? Math.round(fare * 0.5) : 0;
+  game.money += fare + bonus;
+  game.rides++;
+  floatText(`+${fare + bonus} $`, fast ? `Rapide ! +${bonus} $ de pourboire` : '');
+  flash('#3ddc84', 0.35);
+  newRide();
+}
+
+function updateRide(dt) {
+  game.timeLeft -= dt;
+  if (game.timeLeft <= 0) { game.timeLeft = 0; gameOver('time'); return; }
+
+  const target = game.phase === 'pickup' ? game.ride.a.zone : game.ride.b.zone;
+  const dist = Math.hypot(target.x - taxi.pos.x, target.z - taxi.pos.z);
+  const inZone = dist < CFG.ZONE_R;
+  const stopped = Math.abs(taxi.speed) < CFG.STOP_SPEED;
+  const need = game.phase === 'pickup' ? CFG.BOARD_TIME : CFG.DROP_TIME;
+
+  if (inZone && stopped) game.hold += dt; else game.hold = 0;
+  ui.hint.style.visibility = inZone ? 'visible' : 'hidden';
+  ui.hintText.textContent = !stopped ? 'Arrête-toi dans la zone !' : (game.phase === 'pickup' ? 'Le client monte…' : 'Le client descend…');
+  ui.hintFill.style.width = `${Math.min(1, game.hold / need) * 100}%`;
+  if (game.hold >= need) { game.phase === 'pickup' ? onBoard() : onDropoff(); return; }
+
+  // flèche
+  arrow.visible = true;
+  arrow.position.set(taxi.pos.x, 3.3 + Math.sin(performance.now() / 200) * 0.15, taxi.pos.z);
+  arrow.rotation.y = Math.atan2(target.x - taxi.pos.x, target.z - taxi.pos.z);
+
+  // HUD
+  ui.status.innerHTML = game.phase === 'pickup'
+    ? `Va chercher le client<small>${Math.round(dist)} m · zone verte</small>`
+    : `Course : ${Math.round(game.ride.straight)} m<small>Destination à ${Math.round(dist)} m · zone jaune</small>`;
+}
+
+/* ============================================================
+   HUD & écrans
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const ui = {
+  status: $('status'), timer: $('timer'), timerFill: $('timerFill'), money: $('money'), speed: $('speed'),
+  hint: $('hint'), hintText: $('hintText'), hintFill: $('hintFill'), flash: $('flash'),
+};
+const BEST_KEY = 'taxiRush3D.best';
+function getBest() { try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; } }
+function setBest(v) { try { localStorage.setItem(BEST_KEY, String(v)); } catch {} }
+$('bestTitle').textContent = `Meilleur score : ${getBest()} $`;
+
+function showScreen(id) {
+  for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id);
+}
+function flash(color, alpha) {
+  ui.flash.style.transition = 'none';
+  ui.flash.style.background = color;
+  ui.flash.style.opacity = alpha;
+  requestAnimationFrame(() => { ui.flash.style.transition = 'opacity .5s'; ui.flash.style.opacity = 0; });
+}
+function floatText(main, sub) {
+  const d = document.createElement('div');
+  d.className = 'float';
+  d.innerHTML = main + (sub ? `<small>${sub}</small>` : '');
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 1600);
+}
+function updateHUD() {
+  ui.timer.textContent = game.timeLeft.toFixed(1);
+  ui.timer.classList.toggle('low', game.timeLeft < 10);
+  ui.timerFill.style.width = `${(game.timeLeft / game.timeAllot) * 100}%`;
+  ui.money.innerHTML = `${game.money} $<small>${game.rides} course${game.rides > 1 ? 's' : ''}</small>`;
+  ui.speed.innerHTML = `${Math.round(Math.abs(taxi.speed) * 3.6)} <span>km/h</span>`;
+}
+
+function startGame() {
+  taxi.pos.set(SPAWN.x, 0, SPAWN.z);
+  taxi.heading = SPAWN.heading; taxi.speed = 0; taxi.steer = 0;
+  taxi.root.position.copy(taxi.pos); taxi.root.rotation.y = taxi.heading;
+  game.money = 0; game.rides = 0; game.shake = 0;
+  newRide();
+  snapCamera();
+  game.state = 'play';
+  document.body.classList.add('playing');
+  showScreen(null);
+  ui.flash.style.opacity = 0;
+  if (document.activeElement) document.activeElement.blur(); // évite qu'Espace "re-clique" le bouton
+}
+
+function gameOver(reason) {
+  if (game.state !== 'play') return;
+  game.state = 'dying';
+  game.reason = reason;
+  game.dying = reason === 'crash' ? 1.3 : 0.9;
+  ui.hint.style.visibility = 'hidden';
+  if (reason === 'crash') { game.shake = 1; taxi.speed = 0; flash('#ff3030', 0.55); }
+  else flash('#ff3030', 0.35);
+}
+
+function showEnd() {
+  game.state = 'over';
+  game.overAt = performance.now();
+  document.body.classList.remove('playing');
+  arrow.visible = false;
+  const best = getBest(), isNew = game.money > best;
+  if (isNew) setBest(game.money);
+  $('endTitle').textContent = game.reason === 'crash' ? '💥 Accident !' : '⏱ Trop tard !';
+  $('endReason').textContent = game.reason === 'crash'
+    ? 'Tu as percuté un immeuble. Le taxi est bon pour la casse.'
+    : (game.phase === 'pickup' ? 'Le client s\'est lassé d\'attendre et a pris un autre taxi.' : 'Le client n\'est pas arrivé à temps. Il descend sans payer.');
+  $('endMoney').textContent = `${game.money} $`;
+  $('endRides').textContent = game.rides;
+  $('endBest').textContent = `${Math.max(best, game.money)} $`;
+  $('newBest').style.display = isNew && game.money > 0 ? 'block' : 'none';
+  $('bestTitle').textContent = `Meilleur score : ${Math.max(best, game.money)} $`;
+  showScreen('endScreen');
+}
+
+function togglePause() {
+  if (game.state === 'play') { game.state = 'paused'; showScreen('pauseScreen'); }
+  else if (game.state === 'paused') { game.state = 'play'; showScreen(null); }
+}
+
+$('playBtn').onclick = startGame;
+$('replayBtn').onclick = startGame;
+$('resumeBtn').onclick = togglePause;
+addEventListener('keydown', e => {
+  if (e.repeat || (e.code !== 'Enter' && e.code !== 'Space')) return;
+  const ready = game.state === 'title' || (game.state === 'over' && performance.now() - game.overAt > 700);
+  if (ready) { e.preventDefault(); startGame(); }
+});
+
+/* ============================================================
+   Caméra & boucle
+   ============================================================ */
+const camTarget = new THREE.Vector3(), camLook = new THREE.Vector3();
+function desiredCam(out) {
+  const fx = Math.sin(taxi.heading), fz = Math.cos(taxi.heading);
+  out.set(taxi.pos.x - fx * 9, 4.6, taxi.pos.z - fz * 9);
+  camLook.set(taxi.pos.x + fx * 5, 1.2, taxi.pos.z + fz * 5);
+}
+function snapCamera() { desiredCam(camTarget); camera.position.copy(camTarget); camera.lookAt(camLook); }
+
+function updateCamera(dt) {
+  desiredCam(camTarget);
+  camera.position.lerp(camTarget, 1 - Math.exp(-5 * dt));
+  camera.lookAt(camLook);
+  if (game.shake > 0) {
+    const s = game.shake * 0.5;
+    camera.position.x += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s;
+    game.shake = Math.max(0, game.shake - dt * 1.2);
+  }
+}
+
+let last = performance.now(), titleAngle = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const t = now / 1000;
+
+  if (game.state === 'play') {
+    updateTaxi(dt);
+    if (game.state === 'play') updateRide(dt);
+    updateHUD();
+    updateCamera(dt);
+  } else if (game.state === 'dying') {
+    game.dying -= dt;
+    updateCamera(dt);
+    updateHUD();
+    if (game.dying <= 0) showEnd();
+  } else if (game.state === 'title' || game.state === 'over') {
+    titleAngle += dt * 0.08;
+    camera.position.set(Math.cos(titleAngle) * 170, 95, Math.sin(titleAngle) * 170);
+    camera.lookAt(0, 0, 0);
+  }
+
+  // animations ambiantes
+  if (client.visible) { client.position.y = 0.25 + Math.abs(Math.sin(t * 5)) * 0.35; client.rotation.y = t * 1.5; }
+  for (const mk of [pickupMarker, destMarker]) {
+    if (!mk.visible) continue;
+    mk.userData.beam.material.opacity = 0.16 + Math.sin(t * 4) * 0.07;
+  }
+
+  // l'ombre suit le taxi
+  sun.position.set(taxi.pos.x + 50, 110, taxi.pos.z + 35);
+  sun.target.position.copy(taxi.pos);
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+taxi.pos.set(SPAWN.x, 0, SPAWN.z);
+taxi.root.position.copy(taxi.pos);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

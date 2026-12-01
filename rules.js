@@ -67,5 +67,12 @@ var Rules = {
 
   // barre de temps d'un client : ne file qu'une fois à bord (aller le chercher n'est pas chronométré)
   tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
+
+  // délai (s) avant le prochain Client en attente sur la carte : 2 à 8 attendent à la fois, r ∈ [0, 1] au hasard
+  clientSpawnDelay(waiting, r = Math.random()) {
+    if (waiting >= 8) return Infinity;
+    if (waiting < 2) return 0;
+    return 10 + r * (waiting < 4 ? 5 : 30);
+  },
 };
 if (typeof module !== 'undefined') module.exports = Rules;

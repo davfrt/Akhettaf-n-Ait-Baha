@@ -25,6 +25,14 @@
   #money small { display:block; font-size:13px; color:#fff; opacity:.85; font-weight:500; }
   #speed { bottom:22px; right:16px; background:var(--panel); padding:8px 14px; border-radius:10px; font-size:28px; font-variant-numeric:tabular-nums; text-align:right; }
   #speed span { font-size:14px; opacity:.8; }
+  /* Damage par Part : vue de dessus du taxi (avant en haut), au-dessus de #speed pour garder les deux lisibles */
+  #damage { bottom:100px; right:16px; background:var(--panel); padding:8px 10px; border-radius:10px; }
+  #damage .car { display:grid; grid-template:14px 30px 12px / 7px 24px 7px; gap:3px; }
+  #damage i { border-radius:3px; background:var(--green); }
+  #damage [data-part=engine] { grid-column:1 / -1; border-radius:8px 8px 3px 3px; }
+  #damage [data-part=brakes] { grid-column:1 / -1; border-radius:3px 3px 6px 6px; }
+  #damage i.yellow { background:var(--yellow); }
+  #damage i.red { background:var(--red); }
   #speed small { display:block; font-size:12px; font-weight:500; opacity:.85; }
   #hint { bottom:30px; left:50%; transform:translateX(-50%); background:var(--panel); padding:8px 16px; border-radius:20px; font-size:16px; text-align:center; min-width:250px; visibility:hidden; }
   #hintBar { height:6px; border-radius:3px; background:rgba(255,255,255,.2); margin-top:6px; overflow:hidden; }
@@ -91,6 +99,7 @@
 <div id="timerBox" class="hud"><div id="timer">60.0</div><div id="timerBar"><div id="timerFill"></div></div></div>
 <div id="money" class="hud">0 $<small>0 course</small></div>
 <div id="speed" class="hud">0 <span>km/h</span></div>
+<div id="damage" class="hud" aria-label="Dégâts du taxi"><div class="car"><i data-part="engine"></i><i data-part="steering"></i><i data-part="body"></i><i data-part="steering"></i><i data-part="brakes"></i></div></div>
 <div id="hint" class="hud"><span id="hintText">Arrête-toi dans la zone</span><div id="hintBar"><div id="hintFill"></div></div></div>
 <canvas id="minimap" class="hud"></canvas>
 <div id="attrib">© OpenStreetMap contributors</div>
@@ -103,7 +112,8 @@
     <p class="sub">Roule dans les vraies rues d'Aït Baha : récupère les clients, dépose-les à temps et gagne un maximum d'argent.</p>
     <div class="rules">
       ⏱ Chaque course dure <b>60 s maximum</b> — arrive trop tard et c'est fini.<br>
-      💥 Touche un bâtiment ou tombe dans l'oued et c'est fini (passe par le pont).<br>
+      💥 Chaque choc abîme le taxi (en bas à droite) : une pièce à 100 % et c'est fini.<br>
+      🌊 Tombe dans l'oued et c'est fini (passe par le pont).<br>
       🟢 Arrête-toi dans la zone verte pour faire monter le client,<br>
       🟡 puis dans la zone jaune pour le déposer. Vite = pourboire !<br>
       🏜 Hors des routes, le taxi avance au ralenti.
@@ -787,18 +797,18 @@ function buildCityFromData(data, scene) {
     scene.add(trees);
   }
 
-  // test "le rectangle du taxi touche-t-il un bâtiment (ou l'eau) ?"
-  function hitsCollider(x, z, heading, hw, hl) {
+  // test "le rectangle du taxi touche-t-il un bâtiment (ou l'eau) ?" ; si out est donné, il reçoit le point de contact
+  function hitsCollider(x, z, heading, hw, hl, out) {
     const fx = Math.sin(heading), fz = Math.cos(heading), rx = fz, rz = -fx;
     const probe = [];
     for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]])
       probe.push([x + fx * hl * a + rx * hw * b, z + fz * hl * a + rz * hw * b]);
     for (const c of colliders.query(x, z, hl + 1)) {
       if (x + hl < c.minX || x - hl > c.maxX || z + hl < c.minZ || z - hl > c.maxZ) continue;
-      for (const [px, pz] of probe) if (pointInPoly(px, pz, c.poly)) return c;
+      for (const [px, pz] of probe) if (pointInPoly(px, pz, c.poly)) { if (out) { out.x = px; out.z = pz; } return c; }
       for (const [vx, vz] of c.poly) {
         const dx = vx - x, dz = vz - z;
-        if (Math.abs(dx * fx + dz * fz) <= hl && Math.abs(dx * rx + dz * rz) <= hw) return c;
+        if (Math.abs(dx * fx + dz * fz) <= hl && Math.abs(dx * rx + dz * rz) <= hw) { if (out) { out.x = vx; out.z = vz; } return c; }
       }
     }
     return null; // sinon : l'obstacle touché ({ water: true } pour la rivière)
@@ -1063,23 +1073,25 @@ addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (game.state === 'play') togglePause(); });
 
 let city = null; // résultat de buildCityFromData
+const _hitAt = { x: 0, z: 0 }; // point de contact du dernier choc contre un bâtiment
 
 function updateTaxi(dt) {
   const up = keys.KeyW || keys.ArrowUp, down = keys.KeyS || keys.ArrowDown;
   const left = keys.KeyA || keys.ArrowLeft, right = keys.KeyD || keys.ArrowRight;
   const hb = keys.Space;
 
-  taxi.px = taxi.pos.x; taxi.pz = taxi.pos.z; // position avant ce pas : un piéton touché y renvoie le taxi
+  taxi.px = taxi.pos.x; taxi.pz = taxi.pos.z; taxi.ph = taxi.heading; // pose avant ce pas : un piéton ou un bâtiment touché y renvoie le taxi
   const nr = city.nearestRoad(taxi.pos.x, taxi.pos.z, 12);
   taxi.onRoad = !!nr && nr.edgeDist < 0.6;
   // revêtement sous le taxi : route principale / rue / piste ; hors route = réglages piste + ralentissement hors route
   const feel = SURFACE_FEEL[taxi.onRoad ? nr.seg.road._cls : R_TRACK];
   taxi.shake = feel.shake;
-  const vmax = taxi.onRoad ? CFG.MAX_SPEED * feel.speed : CFG.OFFROAD_SPEED;
+  const dmg = game.damage;
+  const vmax = (taxi.onRoad ? CFG.MAX_SPEED * feel.speed : CFG.OFFROAD_SPEED) * Rules.damageFactor(dmg.engine);
 
   let acc = 0;
   if (up) acc += CFG.ACCEL;
-  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE : CFG.ACCEL * 0.7;
+  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE * Rules.damageFactor(dmg.brakes) : CFG.ACCEL * 0.7;
   taxi.speed += acc * dt;
   taxi.speed *= 1 - CFG.FRICTION * dt;
   if (!up && !down) taxi.speed *= 1 - CFG.COAST * dt;
@@ -1098,7 +1110,7 @@ function updateTaxi(dt) {
   const steerIn = (left ? 1 : 0) - (right ? 1 : 0);
   taxi.steer += (steerIn - taxi.steer) * Math.min(1, dt * 10);
   const f = clamp(taxi.speed / 5, -1, 1);
-  taxi.heading += taxi.steer * CFG.TURN_RATE * feel.grip * (hb ? CFG.HANDBRAKE_TURN : 1) * f * dt;
+  taxi.heading += taxi.steer * CFG.TURN_RATE * Rules.damageFactor(dmg.steering) * feel.grip * (hb ? CFG.HANDBRAKE_TURN : 1) * f * dt;
 
   taxi.pos.x += Math.sin(taxi.heading) * taxi.speed * dt;
   taxi.pos.z += Math.cos(taxi.heading) * taxi.speed * dt;
@@ -1110,8 +1122,17 @@ function updateTaxi(dt) {
     taxi.speed *= 0.3;
   }
 
-  const hit = city.hitsCollider(taxi.pos.x, taxi.pos.z, taxi.heading, taxi.halfW, taxi.halfL);
-  if (hit) gameOver(hit.water ? 'water' : 'crash');
+  const hit = city.hitsCollider(taxi.pos.x, taxi.pos.z, taxi.heading, taxi.halfW, taxi.halfL, _hitAt);
+  if (hit && hit.water) gameOver('water');
+  else if (hit && !city.hitsCollider(taxi.px, taxi.pz, taxi.ph, taxi.halfW, taxi.halfL)) {
+    // bâtiment : retour à la dernière pose libre et arrêt net, donc un choc = des Damage une seule fois
+    // (si on reste accéléré contre le mur, les nouveaux contacts se font au pas : 0 %).
+    // Pose précédente déjà dans un mur (poussé par une voiture) : on laisse le taxi s'en dégager, sans Damage
+    const side = Rules.impactSide(_hitAt.x - taxi.pos.x, _hitAt.z - taxi.pos.z, taxi.heading, taxi.halfW, taxi.halfL);
+    const kmh = Math.abs(taxi.speed) * 3.6;
+    taxi.pos.x = taxi.px; taxi.pos.z = taxi.pz; taxi.heading = taxi.ph; taxi.speed = 0;
+    damageTaxi(side, kmh);
+  }
 
   // altitude et inclinaison lissées (pas de tremblement)
   const k = 1 - Math.exp(-10 * dt);
@@ -1190,7 +1211,10 @@ const game = {
   ride: null,
   timeLeft: 0, timeAllot: 0,
   hold: 0, dying: 0, shake: 0, reason: '', overAt: 0,
+  damage: null, // Damage par Part, en % (0 = neuf, 100 = fin du Run) ; remis à neuf par startGame
 };
+const freshDamage = () => ({ engine: 0, steering: 0, brakes: 0, body: 0 });
+game.damage = freshDamage();
 
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -1327,6 +1351,7 @@ function updateRide(dt) {
 const ui = {
   status: $('status'), timer: $('timer'), timerFill: $('timerFill'), money: $('money'), speed: $('speed'),
   hint: $('hint'), hintText: $('hintText'), hintFill: $('hintFill'), flash: $('flash'),
+  damageParts: document.querySelectorAll('#damage [data-part]'),
 };
 const BEST_KEY = 'taxiNAitBaha.best';
 function getBest() { try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; } }
@@ -1521,6 +1546,7 @@ function startGame() {
   taxi.root.position.set(taxi.pos.x, city.heightAt(taxi.pos.x, taxi.pos.z), taxi.pos.z);
   taxi.root.rotation.set(0, taxi.heading, 0);
   game.money = 0; game.rides = 0; game.shake = 0;
+  game.damage = freshDamage(); renderDamage();
   scene.fog.near = 250; scene.fog.far = 1100;
   peds.spawn(taxi.pos.x, taxi.pos.z);
   traffic.spawn();
@@ -1531,6 +1557,23 @@ function startGame() {
   showScreen(null);
   ui.flash.style.opacity = 0;
   if (document.activeElement) document.activeElement.blur();
+}
+
+// choc contre un bâtiment ou une voiture : Damage aux Parts du côté touché, fin du Run si une Part atteint 100 %
+const PART_NAMES = { front: 'Moteur', side: 'Direction', rear: 'Freins' };
+function damageTaxi(side, kmh) {
+  if (game.state !== 'play') return;
+  const amount = Rules.impactDamage(kmh);
+  if (!amount) return;
+  game.damage = Rules.hit(game.damage, side, kmh);
+  renderDamage();
+  if (Rules.wrecked(game.damage)) return gameOver('crash');
+  game.shake = Math.max(game.shake, Math.min(1, amount / 40));
+  flash('#ff3030', 0.25);
+  if (amount >= 1) floatText(`💥 −${Math.round(amount)} %`, `${PART_NAMES[side]} et carrosserie abîmés`, 'bad');
+}
+function renderDamage() {
+  for (const el of ui.damageParts) el.className = Rules.damageColor(game.damage[el.dataset.part]);
 }
 
 function gameOver(reason) {
@@ -1553,7 +1596,7 @@ function showEnd() {
   if (isNew) setBest(game.money);
   $('endTitle').textContent = { crash: '💥 Accident !', water: '🌊 Plouf !' }[game.reason] || '⏱ Trop tard !';
   $('endReason').textContent = game.reason === 'crash'
-    ? 'Tu as percuté un bâtiment. Le taxi est bon pour la casse.'
+    ? 'Un choc de trop : une pièce du taxi est à 100 %. Il est bon pour la casse.'
     : game.reason === 'water' ? 'Le taxi a fini dans l\'oued. Le pont, c\'était plus haut !'
     : (game.phase === 'pickup' ? 'Le client s\'est lassé d\'attendre et a pris un autre taxi.' : 'Le client n\'est pas arrivé à temps. Il descend sans payer.');
   $('endMoney').textContent = `${game.money} $`;
@@ -2169,7 +2212,6 @@ const TRAFFIC = {
   KEEP_R: 260, TELE_MIN: 100, TELE_MAX: 230, HIDE_R: 280,   // plus serré autour du taxi : rues plus animées
   V_MAIN: 12, V_STREET: 8, V_TURN: 4.5,          // m/s
   ACC: 3, DEC: 7, BLOCKED_UTURN: 5,              // bloquée 5 s (taxi garé en face…) -> demi-tour
-  PENALTY: 10,                                   // $ perdus quand le taxi percute une voiture
 };
 const CAR_COLORS = [0xf2f2f0, 0xb8bcc2, 0x5a5f66, 0x1f3a68, 0x9c1c1c, 0xd8c9a3, 0x1d1f22, 0x2f5d3a, 0xc9a227, 0x7a2e1f];
 const carDrivable = rd => rd._cls !== R_TRACK && rd.type !== 'service' && rd.type !== 'pedestrian';
@@ -2378,23 +2420,22 @@ const traffic = {
       }
 
       // accrochage : le taxi est poussé hors de la voiture (jamais bloqué : marche arrière ou braquage le dégagent) ;
-      // rebond et -10 $ seulement s'il roulait VERS la voiture
+      // rebond s'il roulait VERS la voiture ; Damage selon la vitesse de rapprochement le long de la normale
+      // de contact (le taxi peut aussi être percuté), une fois par choc (hitCD)
       c.hitCD -= dt;
       const depth = rectsPush(taxi.pos.x, taxi.pos.z, taxi.heading, taxi.halfW, taxi.halfL, c.x, c.z, c.heading, c.halfW, c.halfL, _push);
       if (depth > 0) {
         taxi.pos.x += _push.x * (depth + 0.02); taxi.pos.z += _push.z * (depth + 0.02);
         taxi.root.position.x = taxi.pos.x; taxi.root.position.z = taxi.pos.z;
         const tv = taxi.speed, toward = tv * (tfx * (c.x - taxi.pos.x) + tfz * (c.z - taxi.pos.z)) > 0;
+        const closing = -((tv * tfx - c.v * Math.sin(c.heading)) * _push.x + (tv * tfz - c.v * Math.cos(c.heading)) * _push.z);
         if (toward) {
           taxi.speed = -Math.sign(tv) * Math.min(2, Math.abs(tv) * 0.25);   // petit rebond
           c.v = 0; c.stun = Math.max(c.stun, 1.5);
-          if (Math.abs(tv) > 2 && c.hitCD <= 0 && game.state === 'play') {
-            c.hitCD = 2;
-            game.money = Math.max(0, game.money - TRAFFIC.PENALTY);
-            game.shake = Math.max(game.shake, 0.45);
-            flash('#ff3030', 0.25);
-            floatText(`−${TRAFFIC.PENALTY} $`, 'Accrochage ! Le conducteur n\'est pas content.', 'bad');
-          }
+        }
+        if (closing > 2 && c.hitCD <= 0) {
+          c.hitCD = 2; c.v = 0; c.stun = Math.max(c.stun, 1.5);
+          damageTaxi(Rules.impactSide(-_push.x, -_push.z, taxi.heading, taxi.halfW, taxi.halfL), closing * 3.6);
         }
       }
 

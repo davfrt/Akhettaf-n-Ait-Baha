@@ -127,7 +127,7 @@
 <div id="speed" class="hud">0 <span>km/h</span></div>
 <div id="damage" class="hud" aria-label="Dégâts du taxi"><div class="car"><i data-part="engine"></i><i data-part="steering"></i><i data-part="body"></i><i data-part="steering"></i><i data-part="brakes"></i></div></div>
 <div id="hint" class="hud"><span id="hintText">Arrête-toi dans la zone</span><div id="hintBar"><div id="hintFill"></div></div></div>
-<div id="horn" class="hud" title="Klaxon">📯<small>H</small></div>
+<div id="horn" class="hud" title="Klaxon (Espace)">📯<small>Espace</small></div>
 <canvas id="minimap" class="hud"></canvas>
 <div id="attrib">© OpenStreetMap contributors</div>
 <div id="flash"></div>
@@ -151,8 +151,7 @@
       <span><kbd>Z</kbd>/<kbd>W</kbd> <kbd>↑</kbd></span><span>Accélérer</span>
       <span><kbd>S</kbd> <kbd>↓</kbd></span><span>Freiner / marche arrière</span>
       <span><kbd>Q</kbd>/<kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd><kbd>→</kbd></span><span>Tourner</span>
-      <span><kbd>Espace</kbd></span><span>Frein à main</span>
-      <span><kbd>H</kbd></span><span>Klaxon (amélioration)</span>
+      <span><kbd>Espace</kbd></span><span>Klaxon (amélioration)</span>
       <span><kbd>Échap</kbd></span><span>Pause</span>
       <span><kbd>M</kbd> / clic minimap</span><span>Grande carte des clients</span>
     </div>
@@ -226,8 +225,6 @@ const CFG = {
   FRICTION: 0.55,
   COAST: 0.8,
   TURN_RATE: 2.3,
-  HANDBRAKE_DRAG: 1.8,
-  HANDBRAKE_TURN: 1.6,
   CAR_W: 1.7, CAR_L: 3.4,
 
   ZONE_R: 4.2,
@@ -1123,7 +1120,7 @@ const keys = {};
 addEventListener('keydown', e => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (e.code === 'Escape' && !e.repeat) togglePause();
-  if (e.code === 'KeyH' && !e.repeat && game.state === 'play') honk();
+  if (e.code === 'Space' && !e.repeat && game.state === 'play') honk();   // l'Espace qui lance la partie arrive en 'title' : pas de klaxon
   if (e.code === 'KeyM' && !e.repeat) toggleMap();
   keys[e.code] = true;
 });
@@ -1136,7 +1133,6 @@ const _hitAt = { x: 0, z: 0 }; // point de contact du dernier choc contre un bâ
 function updateTaxi(dt) {
   const up = keys.KeyW || keys.ArrowUp, down = keys.KeyS || keys.ArrowDown;
   const left = keys.KeyA || keys.ArrowLeft, right = keys.KeyD || keys.ArrowRight;
-  const hb = keys.Space;
 
   taxi.px = taxi.pos.x; taxi.pz = taxi.pos.z; taxi.ph = taxi.heading; // pose avant ce pas : un piéton ou un bâtiment touché y renvoie le taxi
   const nr = city.nearestRoad(taxi.pos.x, taxi.pos.z, 12);
@@ -1151,11 +1147,10 @@ function updateTaxi(dt) {
 
   let acc = 0;
   if (up) acc += CFG.ACCEL;
-  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE * boost.brake * Rules.damageFactor(dmg.brakes) : CFG.ACCEL * 0.7;
+  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE * Rules.damageFactor(dmg.brakes) : CFG.ACCEL * 0.7;
   taxi.speed += acc * dt;
   taxi.speed *= 1 - CFG.FRICTION * dt;
   if (!up && !down) taxi.speed *= 1 - CFG.COAST * dt;
-  if (hb) taxi.speed *= 1 - CFG.HANDBRAKE_DRAG * dt;
   if (taxi.speed > vmax) taxi.speed -= (taxi.speed - vmax) * Math.min(1, 3 * dt); // le sable freine
   // pente : on échantillonne le sol 1,5 m devant / derrière / à gauche / à droite
   const fx0 = Math.sin(taxi.heading), fz0 = Math.cos(taxi.heading), lx = fz0, lz = -fx0;
@@ -1170,7 +1165,7 @@ function updateTaxi(dt) {
   const steerIn = (left ? 1 : 0) - (right ? 1 : 0);
   taxi.steer += (steerIn - taxi.steer) * Math.min(1, dt * 10);
   const f = clamp(taxi.speed / 5, -1, 1);
-  taxi.heading += taxi.steer * CFG.TURN_RATE * Rules.damageFactor(dmg.steering) * feel.grip * boost.grip * (hb ? CFG.HANDBRAKE_TURN : 1) * f * dt;
+  taxi.heading += taxi.steer * CFG.TURN_RATE * Rules.damageFactor(dmg.steering) * feel.grip * boost.grip * f * dt;
 
   taxi.pos.x += Math.sin(taxi.heading) * taxi.speed * dt;
   taxi.pos.z += Math.cos(taxi.heading) * taxi.speed * dt;
@@ -1202,7 +1197,7 @@ function updateTaxi(dt) {
   taxi.root.position.set(taxi.pos.x, taxi.root.position.y + (yTarget - taxi.root.position.y) * Math.min(1, 25 * dt), taxi.pos.z);
   if (Math.abs(yTarget - taxi.root.position.y) > 2) taxi.root.position.y = yTarget;
   taxi.root.rotation.set(taxi.pitch, taxi.heading, taxi.roll);
-  taxi.body.rotation.z = -taxi.steer * f * 0.06 * (hb ? 2 : 1);
+  taxi.body.rotation.z = -taxi.steer * f * 0.06;
   taxi.body.rotation.x = -clamp(acc, -20, 20) * 0.0025;
   taxi.body.position.y = taxi.onRoad ? 0 : Math.sin(performance.now() / 45) * 0.03 * Math.min(1, Math.abs(taxi.speed));
   for (const w of taxi.body.userData.wheels) w.rotation.x += taxi.speed * dt / 0.36;
@@ -1523,7 +1518,7 @@ function updateHUD() {
   const street = taxi.onRoad && nr && nr.seg.road.name ? esc(nr.seg.road.name) : '';
   ui.horn.style.display = save.upgrades.horn ? '' : 'none';   // icône seulement une fois le Klaxon acheté
   ui.horn.classList.toggle('cd', game.hornCD > 0);
-  ui.horn.lastChild.textContent = game.hornCD > 0 ? `${Math.ceil(game.hornCD)} s` : 'H';
+  ui.horn.lastChild.textContent = game.hornCD > 0 ? `${Math.ceil(game.hornCD)} s` : 'Espace';
   ui.speed.innerHTML = `${Math.round(Math.abs(taxi.speed) * 3.6)} <span>km/h</span>${taxi.onRoad ? (street ? `<small>${street}</small>` : '') : '<small>Hors route</small>'}`;
 }
 
@@ -1917,7 +1912,7 @@ function updateGarage(dt) {
 function leaveGarage() {
   game.state = 'play';
   showScreen(null);
-  if (document.activeElement) document.activeElement.blur();   // sinon Espace (frein à main) recliquerait un bouton
+  if (document.activeElement) document.activeElement.blur();   // sinon Espace (klaxon) recliquerait un bouton
 }
 function renderGarage() {
   $('garageMoney').textContent = `${game.money} $`;
@@ -2767,13 +2762,14 @@ const traffic = {
       check(taxi.pos.x, taxi.pos.z, taxi.halfW, taxi.halfL, taxi.heading);
       for (const o of this.cars) if (o !== c && o.mesh.visible) check(o.x, o.z, o.halfW, o.halfL, o.heading);
       for (const p of peds.list) if (p.holder.visible) check(p.x, p.z, PED.R, PED.R, 0);
-      // klaxonnée : ralentit et se range contre le trottoir (side 0..1) pour laisser passer le taxi
+      // klaxonnée : ralentit et se range contre le trottoir (side 0..1, bord de chaussée w/2 au plus : ni trottoir
+      // ni façade) pour laisser passer le taxi, même arrêtée, bloquée ou sonnée
       if (c.yieldT > 0) { c.yieldT -= dt; vt = Math.min(vt, 3); }
-      c.side += ((c.yieldT > 0 ? 1 : 0) - c.side) * (1 - Math.exp(-2 * dt));
+      c.side = Rules.yieldSide(c.side, c.yieldT > 0, dt);
       if (c.stun > 0) { c.stun -= dt; vt = 0; }
       c.v += clamp(vt - c.v, -(vt < 1 ? 12 : TRAFFIC.DEC) * dt, TRAFFIC.ACC * dt);
       // bloquée longtemps (taxi arrêté en face, rue bouchée) : demi-tour
-      c.blocked = obst && c.v < 0.5 ? c.blocked + dt : 0;
+      c.blocked = obst && c.v < 0.5 && c.yieldT <= 0 ? c.blocked + dt : 0;   // rangée : attend que le taxi passe
       if (c.blocked > TRAFFIC.BLOCKED_UTURN) { this.uturn(c); continue; }
 
       // avance sur l'itinéraire ; la voiture suit le point de voie (virages lissés)
@@ -2781,7 +2777,7 @@ const traffic = {
       while (c.cum.length > 3 && c.s > c.cum[1]) { const d0 = c.cum[1]; c.route.shift(); c.roads.shift(); c.cum.shift(); for (let k = 0; k < c.cum.length; k++) c.cum[k] -= d0; c.s -= d0; }
       this.extend(c);
       const p = this.laneAt(c, c.s, _lane), q = this.laneAt(c, c.s + 3 + c.v * 0.3, _lane2);
-      if (c.stun <= 0) {               // voiture heurtée : elle reste immobile le temps de se remettre
+      if (c.stun <= 0 || c.yieldT > 0) {   // voiture heurtée : immobile le temps de se remettre, sauf pour se ranger
         const k = 1 - Math.exp(-8 * dt);
         c.x += (p.x - c.x) * k; c.z += (p.z - c.z) * k;
         if (c.v > 0.2) c.heading += clamp(wrapAng(Math.atan2(q.x - c.x, q.z - c.z) - c.heading), -2.5 * dt, 2.5 * dt);

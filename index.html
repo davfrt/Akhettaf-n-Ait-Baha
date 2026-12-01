@@ -102,7 +102,7 @@
     <h1>TAXI <span>N'AIT BAHA</span></h1>
     <p class="sub">Roule dans les vraies rues d'Aït Baha : récupère les clients, dépose-les à temps et gagne un maximum d'argent.</p>
     <div class="rules">
-      ⏱ Chaque course dure <b>60 s maximum</b> — arrive trop tard et c'est fini.<br>
+      ⏱ Le chrono démarre quand le client monte : <b>60 s maximum</b> — arrive trop tard et c'est fini.<br>
       💥 Touche un bâtiment ou tombe dans l'oued et c'est fini (passe par le pont).<br>
       🟢 Arrête-toi dans la zone verte pour faire monter le client,<br>
       🟡 puis dans la zone jaune pour le déposer. Vite = pourboire !<br>
@@ -1247,7 +1247,7 @@ function newRide() {
   const r = planRide();
   game.ride = r;
   game.phase = 'pickup';
-  game.timeAllot = game.timeLeft = r.time;
+  game.timeAllot = game.timeLeft = r.time;   // barre pleine, elle ne file qu'à la montée du client
   game.hold = 0;
   // le client est un des piétons (§5) ; la capsule ne sert plus que si les piétons n'ont pas pu se charger
   r.client = peds.list.length ? peds.assignClient(r.a, r.toA) : null;
@@ -1287,8 +1287,8 @@ function onDropoff() {
 }
 
 function updateRide(dt) {
-  game.timeLeft -= dt;
-  if (game.timeLeft <= 0) { game.timeLeft = 0; gameOver('time'); return; }
+  game.timeLeft = Rules.tickRideTime(game.timeLeft, dt, game.phase === 'dropoff');
+  if (game.timeLeft <= 0) { gameOver('time'); return; }
 
   const target = game.phase === 'pickup' ? game.ride.a.zone : game.ride.b.zone;
   const dist = Math.hypot(target.x - taxi.pos.x, target.z - taxi.pos.z);
@@ -1555,7 +1555,7 @@ function showEnd() {
   $('endReason').textContent = game.reason === 'crash'
     ? 'Tu as percuté un bâtiment. Le taxi est bon pour la casse.'
     : game.reason === 'water' ? 'Le taxi a fini dans l\'oued. Le pont, c\'était plus haut !'
-    : (game.phase === 'pickup' ? 'Le client s\'est lassé d\'attendre et a pris un autre taxi.' : 'Le client n\'est pas arrivé à temps. Il descend sans payer.');
+    : 'Le client n\'est pas arrivé à temps. Il descend sans payer.';
   $('endMoney').textContent = `${game.money} $`;
   $('endRides').textContent = game.rides;
   $('endBest').textContent = `${Math.max(best, game.money)} $`;

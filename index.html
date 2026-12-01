@@ -102,10 +102,10 @@
     <h1>TAXI <span>N'AIT BAHA</span></h1>
     <p class="sub">Roule dans les vraies rues d'Aït Baha : récupère les clients, dépose-les à temps et gagne un maximum d'argent.</p>
     <div class="rules">
-      ⏱ Le chrono démarre quand le client monte : <b>60 s maximum</b> — arrive trop tard et c'est fini.<br>
+      ⏱ Le chrono démarre quand le client monte, selon la distance et les virages — arrive trop tard et c'est fini.<br>
       💥 Touche un bâtiment ou tombe dans l'oued et c'est fini (passe par le pont).<br>
       🟢 Arrête-toi dans la zone verte pour faire monter le client,<br>
-      🟡 puis dans la zone jaune pour le déposer. Vite = pourboire !<br>
+      🟡 puis dans la zone jaune pour le déposer. Plus c'est rapide, plus le pourboire est gros !<br>
       🏜 Hors des routes, le taxi avance au ralenti.
     </div>
     <div class="keys">
@@ -171,9 +171,9 @@ const CFG = {
   DROP_TIME: 0.6,
 
   GRAVITY_FACTOR: 4,  // effet de pente arcade : la montée freine, la descente accélère
-  RIDE_MAX: 60,       // une course ne dure jamais plus de 60 s
-  RIDE_MIN: 15,
-  FAST_BONUS_RATIO: 0.35,
+  RIDE_MIN: 15,       // chrono minimum (s) d'une course très courte
+  MIN_TRIP: 150,      // distance visée à vol d'oiseau entre prise en charge et dépose (m)
+  MAX_TRIP: 600,      // distance max par les rues entre prise en charge et dépose (m)
   SPAWN_STEP: 20,     // un point de prise en charge tous les 20 m de rue
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1196,12 +1196,12 @@ const game = {
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-// Le chrono de chaque course = distance réelle par les rues / vitesse de référence, plafonné à 60 s
+// Le chrono et le Fare de chaque course = distance par les rues + virages (Rules.rideTime / Rules.fare)
 function planRide() {
   const G = city.graph, spots = city.spawnPoints;
-  const vRef = 7.5 + Math.min(game.rides * 0.3, 4.5);        // le chrono se resserre course après course
-  const minTrip = Math.min(120 + game.rides * 20, 400);      // destinations de plus en plus lointaines (vol d'oiseau)
-  const estimate = d => d / vRef + 4;
+  const timeFor = (d, turns) => Math.round(Math.max(CFG.RIDE_MIN, Rules.rideTime(d, turns, 1, Rules.runTightening(game.rides))));
+  const prevA = new Int32Array(G.x.length);
+  const xz = v => [G.x[v], G.z[v]];
 
   // nœuds du graphe proches du taxi
   const src = [];
@@ -1226,22 +1226,30 @@ function planRide() {
   if (wantPlace) pickups = pickups.slice().sort((x, y) => spotDist(dT, x) - spotDist(dT, y));
   for (const a of pickups.slice(0, wantPlace ? 40 : 12)) {
     const d1 = spotDist(dT, a);
-    const dA = dijkstra(G, a.links);
-    const ok = b => b !== a && isFinite(spotDist(dA, b)) && flat(a.zone, b.zone) >= 60 && estimate(d1 + spotDist(dA, b)) <= CFG.RIDE_MAX;
-    const mk = (b, place = null) => ({ a, b, place, toA: d1, straight: flat(a.zone, b.zone), path: d1 + spotDist(dA, b), time: Math.round(clamp(estimate(d1 + spotDist(dA, b)), CFG.RIDE_MIN, CFG.RIDE_MAX)) });
+    const dA = dijkstra(G, a.links, prevA.fill(-1));
+    const ok = b => b !== a && isFinite(spotDist(dA, b)) && flat(a.zone, b.zone) >= 60 && spotDist(dA, b) <= CFG.MAX_TRIP;
+    const mk = (b, place = null) => {
+      // trajet A → B par les rues : l'arête de A, les nœuds de Dijkstra, l'arête de B (virages comptés une fois par course)
+      const [end, other] = dA[b.links[0][0]] + b.links[0][1] <= dA[b.links[1][0]] + b.links[1][1] ? [b.links[0][0], b.links[1][0]] : [b.links[1][0], b.links[0][0]];
+      const nodes = Rules.routeNodes(prevA, end);
+      const start = a.links[0][0] === nodes[0] ? a.links[1][0] : a.links[0][0];
+      const path = spotDist(dA, b), turns = Rules.countTurns([start, ...nodes, other].map(xz));
+      return { a, b, place, toA: d1, straight: flat(a.zone, b.zone), path, turns, time: timeFor(path, turns) };
+    };
     if (wantPlace) {
       const places = shuffle(city.destinations.filter(d => ok(d.spot)));
       if (places.length) return mk(places[0].spot, places[0]);
     }
     const dests = shuffle(spots.filter(ok));
-    const good = dests.find(b => flat(a.zone, b.zone) >= minTrip);
+    const good = dests.find(b => flat(a.zone, b.zone) >= CFG.MIN_TRIP);
     const pick = good || (fallback ? null : dests.sort((x, y) => flat(a.zone, y.zone) - flat(a.zone, x.zone))[0]);
     if (good) return mk(good);
     if (pick) fallback = mk(pick);
   }
   if (fallback) return fallback;
   const a = pickups[0] || spots[0], b = spots.find(s => flat(s.zone, a.zone) > 60) || spots[1];
-  return { a, b, straight: flat(a.zone, b.zone), path: 0, time: CFG.RIDE_MAX };
+  const straight = flat(a.zone, b.zone);   // pas de chemin connu : on compte large (2 × vol d'oiseau, sans virage)
+  return { a, b, straight, path: 2 * straight, turns: 0, time: timeFor(2 * straight, 0) };
 }
 
 function newRide() {
@@ -1275,13 +1283,12 @@ function onBoard() {
 }
 
 function onDropoff() {
-  const fare = Rules.fare(game.ride.straight);
-  const fast = game.timeLeft / game.timeAllot >= CFG.FAST_BONUS_RATIO;
-  const bonus = fast ? Math.round(fare * 0.5) : 0;
-  game.money += fare + bonus;
+  const fare = Rules.fare(game.ride.path, game.ride.turns);
+  const tip = Rules.tip(fare, game.timeLeft, game.timeAllot);
+  game.money += fare + tip;
   game.rides++;
   const where = game.ride.place ? `Arrivé : ${esc(game.ride.place.name)}` : '';
-  floatText(`+${fare + bonus} $`, [where, fast ? `Rapide ! +${bonus} $ de pourboire` : ''].filter(Boolean).join('<br>'));
+  floatText(`+${fare + tip} $`, [where, tip ? `+${tip} $ de pourboire` : ''].filter(Boolean).join('<br>'));
   flash('#3ddc84', 0.35);
   if (game.ride.client) peds.release(game.ride.client, game.ride.place);   // avant newRide : il n'est plus libre
   newRide();

@@ -34,8 +34,11 @@ python -m http.server 8000
   il rejoint la portière et monte. Dépose-le ensuite dans la **zone jaune**.
 - Environ une course sur deux mène à un **vrai lieu** d'Aït Baha : pharmacies, cafés, Hôtel Al Adarissa, Terminus, TOTAL…
 - Chaque course dure **60 s maximum** (chrono calculé sur la distance réelle par les rues) : arrive trop tard et la partie est perdue.
-- **Touche un bâtiment ou tombe dans l'oued** et la partie est perdue : traverse par le pont.
-- **Accroche une voiture : −10 $.** Touche un piéton : **−5 $** (personne n'est blessé, il recule d'un pas).
+- **Chaque choc contre un bâtiment ou une voiture abîme le taxi**, d'autant plus que tu roules vite : un choc à
+  l'avant touche le moteur (vitesse max), sur le côté la direction (braquage), à l'arrière les freins ; la carrosserie
+  prend tous les coups. Une pièce à 100 % et la partie est perdue.
+- **Tombe dans l'oued** et la partie est perdue : traverse par le pont.
+- Touche un piéton : **−5 $** (personne n'est blessé, il recule d'un pas).
 - Hors des routes, le taxi roule au ralenti ; en montée il ralentit, en descente il accélère.
 - Le revêtement compte : vitesse max 100 % sur la route principale, 90 % dans les rues, 75 % sur les pistes (et moins d'adhérence en virage).
 - Tarif : 10 $ + 0,08 $ par mètre ; pourboire de +50 % si tu arrives vite.
@@ -55,6 +58,7 @@ python -m http.server 8000
 - **Minimap** (en bas à gauche) : carte tournante centrée sur le taxi, le client (vert) puis la destination (jaune),
   le **tracé GPS** par les rues et les autres voitures (points gris). Le « N » indique le nord.
 - **Flèche** au-dessus du taxi vers la cible, **chrono** de la course, **argent**, vitesse et nom de la rue.
+- **Dégâts** (en bas à droite, au-dessus de la vitesse) : le taxi vu de dessus, chaque pièce verte (< 40 %), jaune (< 75 %) ou rouge.
 
 ## La ville vivante
 
@@ -69,7 +73,7 @@ python -m http.server 8000
 - Piétons et voitures restent autour du taxi : ceux qui s'éloignent trop réapparaissent derrière la caméra, hors champ.
 
 Réglages dans `index.html` : `NPC_MODELS` (nombre d'instances par personnage, méthode de marche), `PED`
-(densité, distances), `TRAFFIC` (`COUNT` voitures, vitesses, `PENALTY`). En cas de saccades, baisse `count` / `COUNT`.
+(densité, distances), `TRAFFIC` (`COUNT` voitures, vitesses). En cas de saccades, baisse `count` / `COUNT`.
 
 ## La carte
 

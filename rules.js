@@ -114,9 +114,36 @@ var Rules = {
     };
   },
 
-  // fin de Run : le Score part dans la Bank et devient le best Score s'il le dépasse
+  // fin de Run : le Score (argent gagné pendant le Run, sans l'argent de départ) devient le best Score s'il le dépasse ;
+  // la Bank ne bouge pas : l'argent en poche non déposé à la Bank est perdu
   endRun(save, score) {
-    return { ...save, bank: save.bank + score, best: Math.max(save.best, score) };
+    return { ...save, best: Math.max(save.best, score) };
+  },
+
+  // Bank (#19) : dépôt d'une partie de l'argent en poche (arrondi au $, borné à ce qu'on a) -> { save, cash }
+  deposit(save, cash, amount) {
+    const a = Math.min(cash, Math.max(0, Math.round(amount)));
+    return { save: { ...save, bank: save.bank + a }, cash: cash - a };
+  },
+  // entre les Runs : retrait de l'argent de départ du prochain Run, le reste reste à la Bank -> { save, cash }
+  withdraw(save, amount) {
+    const a = Math.min(save.bank, Math.max(0, Math.round(amount)));
+    return { save: { ...save, bank: save.bank - a }, cash: a };
+  },
+
+  // lieux répartis dans la ville (Garages, Bank) : complète `chosen` jusqu'à n lieux en prenant à chaque fois
+  // le point de `spots` ({x, z}) le plus loin des lieux déjà choisis
+  spreadOut(spots, chosen, n) {
+    const out = chosen.length ? [...chosen] : spots.slice(0, 1);
+    while (out.length < n) {
+      let best = null, bd = -1;
+      for (const s of spots) {
+        const d = Math.min(...out.map(o => Math.hypot(o.x - s.x, o.z - s.z)));
+        if (d > bd) { bd = d; best = s; }
+      }
+      out.push(best);
+    }
+    return out;
   },
 
   // barre de temps d'un client : ne file qu'une fois à bord (aller le chercher n'est pas chronométré)
@@ -160,7 +187,7 @@ var Rules = {
   },
 
   // catalogue des Upgrades (ordre = ordre d'affichage au Garage) : save.upgrades[id] = nombre de niveaux achetés.
-  // Chaque niveau : nom affiché, prix en $ de Bank, Stars dépensées (niveaux du haut). Prix à régler en jouant.
+  // Chaque niveau : nom affiché, prix en $ (argent en poche, au Garage), Stars dépensées (niveaux du haut). Prix à régler en jouant.
   // Effets : upgradeEffects ci-dessous ; nav : #8 ; seats : Carpool (#11) ; dispatch : clients/shiny ci-dessous.
   UPGRADES: {
     nav: { name: 'Navigation', levels: [{ name: 'GPS', cost: 150 }, { name: 'Flèche', cost: 400, stars: 3 }] },
@@ -251,12 +278,12 @@ var Rules = {
     return along.slice(0, -1).map((_, i) => i).filter(i => t(i) < road).sort((a, b) => t(a) - t(b));
   },
 
-  // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Upgrade requis manquant,
-  // Bank ou Stars insuffisantes)
-  buyUpgrade(save, id) {
+  // achat du niveau suivant d'un Upgrade, au Garage pendant un Run, payé avec l'argent en poche (cash) ; les Stars viennent
+  // de la sauvegarde -> { save, cash }, ou null (inconnu, au max, Upgrade requis manquant, argent ou Stars insuffisants)
+  buyUpgrade(save, id, cash) {
     const u = Rules.UPGRADES[id], have = save.upgrades[id] || 0, lv = u && u.levels[have];
-    if (!lv || (u.requires && !(save.upgrades[u.requires] > 0)) || save.bank < lv.cost || save.stars < (lv.stars || 0)) return null;
-    return { ...save, bank: save.bank - lv.cost, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } };
+    if (!lv || (u.requires && !(save.upgrades[u.requires] > 0)) || cash < lv.cost || save.stars < (lv.stars || 0)) return null;
+    return { save: { ...save, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } }, cash: cash - lv.cost };
   },
 };
 if (typeof module !== 'undefined') module.exports = Rules;

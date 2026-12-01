@@ -5,7 +5,7 @@ const Rules = require('../rules.js');
 test('the Horn is a one-level Upgrade sold at the Garage', () => {
   assert.strictEqual(Rules.UPGRADES.horn.levels.length, 1);
   const s = { bank: 1000, stars: 0, upgrades: {}, best: 0 };
-  assert.strictEqual(Rules.buyUpgrade(s, 'horn').upgrades.horn, 1);
+  assert.strictEqual(Rules.buyUpgrade(s, 'horn', 1000).save.upgrades.horn, 1);
 });
 
 test('the Horn only sounds once bought and off cooldown', () => {

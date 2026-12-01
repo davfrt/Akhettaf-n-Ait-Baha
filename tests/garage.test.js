@@ -23,30 +23,30 @@ test('a cheaper price per % (Mechanic discount) repairs more for the same money'
   assert.deepStrictEqual(r, { damage: { ...dmg, engine: 6 }, money: 0 });
 });
 
-const save = (bank, stars = 0, upgrades = {}) => ({ bank, stars, upgrades, best: 0 });
+const save = (stars = 0, upgrades = {}) => ({ bank: 7, stars, upgrades, best: 0 });
 
-test('buying an Upgrade takes its next level\'s cost from the Bank', () => {
+test('buying an Upgrade takes its next level\'s cost from the cash in hand, not the Bank', () => {
   const cost = Rules.UPGRADES.engine.levels[0].cost;
-  assert.deepStrictEqual(Rules.buyUpgrade(save(cost + 5), 'engine'), save(5, 0, { engine: 1 }));
+  assert.deepStrictEqual(Rules.buyUpgrade(save(), 'engine', cost + 5), { save: save(0, { engine: 1 }), cash: 5 });
 });
 
-test('an Upgrade the Bank cannot pay for is not bought', () => {
-  assert.strictEqual(Rules.buyUpgrade(save(Rules.UPGRADES.engine.levels[0].cost - 1), 'engine'), null);
+test('an Upgrade the cash in hand cannot pay for is not bought', () => {
+  assert.strictEqual(Rules.buyUpgrade(save(), 'engine', Rules.UPGRADES.engine.levels[0].cost - 1), null);
 });
 
-test('a top level also needs (and spends) Stars', () => {
+test('a top level also needs (and spends) Stars from the save', () => {
   const top = Rules.UPGRADES.engine.levels[2];
   assert.ok(top.stars > 0);
-  assert.strictEqual(Rules.buyUpgrade(save(top.cost, top.stars - 1, { engine: 2 }), 'engine'), null);
-  assert.deepStrictEqual(Rules.buyUpgrade(save(top.cost, top.stars, { engine: 2 }), 'engine'), save(0, 0, { engine: 3 }));
+  assert.strictEqual(Rules.buyUpgrade(save(top.stars - 1, { engine: 2 }), 'engine', top.cost), null);
+  assert.deepStrictEqual(Rules.buyUpgrade(save(top.stars, { engine: 2 }), 'engine', top.cost), { save: save(0, { engine: 3 }), cash: 0 });
 });
 
 test('a maxed or unknown Upgrade cannot be bought', () => {
-  assert.strictEqual(Rules.buyUpgrade(save(1e9, 1e9, { engine: 3 }), 'engine'), null);
-  assert.strictEqual(Rules.buyUpgrade(save(1e9, 1e9), 'nope'), null);
+  assert.strictEqual(Rules.buyUpgrade(save(1e9, { engine: 3 }), 'engine', 1e9), null);
+  assert.strictEqual(Rules.buyUpgrade(save(1e9), 'nope', 1e9), null);
 });
 
 test('buying keeps the other Upgrades', () => {
-  const r = Rules.buyUpgrade(save(1e6, 0, { engine: 1 }), 'nav');
-  assert.deepStrictEqual(r.upgrades, { engine: 1, nav: 1 });
+  const r = Rules.buyUpgrade(save(0, { engine: 1 }), 'nav', 1e6);
+  assert.deepStrictEqual(r.save.upgrades, { engine: 1, nav: 1 });
 });

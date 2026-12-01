@@ -5,14 +5,14 @@ const Rules = require('../rules.js');
 const save = (bank, upgrades = {}) => ({ bank, stars: 0, upgrades, best: 0 });
 
 test('Trafic cannot be bought before the GPS, even with enough money', () => {
-  assert.strictEqual(Rules.buyUpgrade(save(1e6), 'traffic'), null);
-  assert.strictEqual(Rules.buyUpgrade(save(1e6, { nav: 0 }), 'traffic'), null);
+  assert.strictEqual(Rules.buyUpgrade(save(0), 'traffic', 1e6), null);
+  assert.strictEqual(Rules.buyUpgrade(save(0, { nav: 0 }), 'traffic', 1e6), null);
 });
 
 test('with the GPS, Trafic costs about 200 $ and shows the traffic on the minimap', () => {
   const cost = Rules.UPGRADES.traffic.levels[0].cost;
   assert.ok(cost >= 150 && cost <= 250);
-  const s = Rules.buyUpgrade(save(cost, { nav: 1 }), 'traffic');
+  const s = Rules.buyUpgrade(save(0, { nav: 1 }), 'traffic', cost).save;
   assert.deepStrictEqual(s.upgrades, { nav: 1, traffic: 1 });
   assert.strictEqual(Rules.upgradeEffects({}).traffic, false);
   assert.strictEqual(Rules.upgradeEffects(s.upgrades).traffic, true);
@@ -21,9 +21,9 @@ test('with the GPS, Trafic costs about 200 $ and shows the traffic on the minima
 test('Raccourcis sable costs about 350 $, needs the GPS, and enables sand shortcuts', () => {
   const cost = Rules.UPGRADES.sand.levels[0].cost;
   assert.ok(cost >= 300 && cost <= 400);
-  assert.strictEqual(Rules.buyUpgrade(save(1e6), 'sand'), null);
-  const s = Rules.buyUpgrade(save(cost, { nav: 1 }), 'sand');
-  assert.strictEqual(s.bank, 0);
+  assert.strictEqual(Rules.buyUpgrade(save(0), 'sand', 1e6), null);
+  const r = Rules.buyUpgrade(save(0, { nav: 1 }), 'sand', cost), s = r.save;
+  assert.strictEqual(r.cash, 0);
   assert.strictEqual(Rules.upgradeEffects({}).sand, false);
   assert.strictEqual(Rules.upgradeEffects(s.upgrades).sand, true);
 });

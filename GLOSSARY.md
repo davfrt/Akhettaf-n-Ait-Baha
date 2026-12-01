@@ -11,19 +11,19 @@ One playthrough, from the start until game over. Each run starts with a fresh, u
 _Avoid_: Game, life, session
 
 **Score**:
-The money earned during a single **Run**.
+The money earned during a single **Run**, not counting the starting cash withdrawn from the **Bank**.
 _Avoid_: Best, high score (the best score is just the highest **Score**)
 
 **Bank**:
-The money kept across **Runs**, filled with each **Run**'s earnings and spent on **Upgrades**.
+A place in the city, and the money kept there across **Runs**. During a **Run** the player stops there with an empty taxi to deposit some or all of the cash in hand; cash not deposited is lost when the **Run** ends. Between **Runs** the player withdraws part of it as starting cash for the next **Run**.
 _Avoid_: Wallet, savings
 
 **Upgrade**:
-A permanent improvement to the taxi or its equipment, bought with **Bank** money and kept across **Runs**.
+A permanent improvement to the taxi or its equipment, bought in a **Garage** during a **Run** with the cash in hand, and kept across **Runs**.
 _Avoid_: Perk, power-up
 
 **Garage**:
-A place in the city where the player repairs **Damage** and buys **Upgrades**.
+One of three places in the city where the player repairs **Damage** and buys **Upgrades**, with the cash in hand.
 _Avoid_: Shop, workshop
 
 ### Rides

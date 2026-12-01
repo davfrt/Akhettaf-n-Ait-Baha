@@ -1127,12 +1127,14 @@ function updateTaxi(dt) {
   // revêtement sous le taxi : route principale / rue / piste ; hors route = réglages piste + ralentissement hors route
   const feel = SURFACE_FEEL[taxi.onRoad ? nr.seg.road._cls : R_TRACK];
   taxi.shake = feel.shake;
-  const dmg = game.damage;
-  const vmax = (taxi.onRoad ? CFG.MAX_SPEED * feel.speed : CFG.OFFROAD_SPEED) * Rules.damageFactor(dmg.engine);
+  const dmg = game.damage, boost = upgradeFx;
+  // Upgrades : Moteur = vitesse max sur route ; Pneus = moins ralenti sur piste et hors route
+  const rough = !taxi.onRoad || nr.seg.road._cls === R_TRACK;
+  const vmax = (taxi.onRoad ? CFG.MAX_SPEED * boost.speed * feel.speed : CFG.OFFROAD_SPEED) * (rough ? boost.grip : 1) * Rules.damageFactor(dmg.engine);
 
   let acc = 0;
   if (up) acc += CFG.ACCEL;
-  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE * Rules.damageFactor(dmg.brakes) : CFG.ACCEL * 0.7;
+  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE * boost.brake * Rules.damageFactor(dmg.brakes) : CFG.ACCEL * 0.7;
   taxi.speed += acc * dt;
   taxi.speed *= 1 - CFG.FRICTION * dt;
   if (!up && !down) taxi.speed *= 1 - CFG.COAST * dt;
@@ -1145,13 +1147,13 @@ function updateTaxi(dt) {
   const hL = gy(taxi.pos.x + lx * 1.5, taxi.pos.z + lz * 1.5), hR = gy(taxi.pos.x - lx * 1.5, taxi.pos.z - lz * 1.5);
   const sinSlope = clamp((hF - hB) / 3, -0.6, 0.6);
   taxi.speed -= CFG.GRAVITY_FACTOR * sinSlope * dt;
-  taxi.speed = clamp(taxi.speed, -CFG.MAX_REV, CFG.MAX_SPEED);
+  taxi.speed = clamp(taxi.speed, -CFG.MAX_REV, CFG.MAX_SPEED * boost.speed);
   if (!up && !down && Math.abs(taxi.speed) < 0.15) taxi.speed = 0;
 
   const steerIn = (left ? 1 : 0) - (right ? 1 : 0);
   taxi.steer += (steerIn - taxi.steer) * Math.min(1, dt * 10);
   const f = clamp(taxi.speed / 5, -1, 1);
-  taxi.heading += taxi.steer * CFG.TURN_RATE * Rules.damageFactor(dmg.steering) * feel.grip * (hb ? CFG.HANDBRAKE_TURN : 1) * f * dt;
+  taxi.heading += taxi.steer * CFG.TURN_RATE * Rules.damageFactor(dmg.steering) * feel.grip * boost.grip * (hb ? CFG.HANDBRAKE_TURN : 1) * f * dt;
 
   taxi.pos.x += Math.sin(taxi.heading) * taxi.speed * dt;
   taxi.pos.z += Math.cos(taxi.heading) * taxi.speed * dt;
@@ -1343,7 +1345,7 @@ function onBoard(r) {
 
 function onDropoff() {
   const fare = Rules.fare(game.ride.path, game.ride.turns);
-  const tip = Rules.tip(fare, game.timeLeft, game.timeAllot);
+  const tip = Rules.tip(fare, game.timeLeft, game.timeAllot, upgradeFx.comfort);
   game.money += fare + tip;
   game.rides++;
   const where = game.ride.place ? `Arrivé : ${esc(game.ride.place.name)}` : '';
@@ -1408,6 +1410,7 @@ const SAVE_KEY = 'taxiNAitBaha.save', BEST_KEY = 'taxiNAitBaha.best';
 function loadSave() { try { return Rules.readSave(localStorage.getItem(SAVE_KEY), localStorage.getItem(BEST_KEY)); } catch { return Rules.readSave(null, null); } }
 function storeSave(s) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch {} }
 let save = loadSave();
+let upgradeFx = Rules.upgradeEffects(save.upgrades);   // multiplicateurs des Upgrades achetés, recalculés à chaque achat
 function showSave() { $('bestTitle').textContent = `Meilleur score : ${save.best} $ · Banque : ${save.bank} $`; }
 showSave();
 
@@ -1711,9 +1714,9 @@ function startGame() {
 const PART_NAMES = { front: 'Moteur', side: 'Direction', rear: 'Freins' };
 function damageTaxi(side, kmh) {
   if (game.state !== 'play') return;
-  const amount = Rules.impactDamage(kmh);
+  const amount = Rules.impactDamage(kmh) * upgradeFx.damage;   // Carrosserie renforcée
   if (!amount) return;
-  game.damage = Rules.hit(game.damage, side, kmh);
+  game.damage = Rules.hit(game.damage, side, kmh, upgradeFx.damage);
   renderDamage();
   if (Rules.wrecked(game.damage)) return gameOver('crash');
   game.shake = Math.max(game.shake, Math.min(1, amount / 40));
@@ -1801,7 +1804,7 @@ function leaveGarage() {
 function renderGarage() {
   $('garageMoney').textContent = `${game.money} $`;
   $('repairList').innerHTML = Object.entries(PART_LABELS).map(([p, name]) => {
-    const pct = Math.ceil(game.damage[p]), cost = Math.min(pct, game.money);
+    const pct = Math.ceil(game.damage[p]), cost = Math.min(Math.ceil(game.damage[p] * upgradeFx.repair), game.money);
     return `<div class="row"><span>${name} <b class="${Rules.damageColor(game.damage[p])}">${pct} %</b></span>`
       + `<button data-repair="${p}" ${cost ? '' : 'disabled'}>${pct ? `Réparer · ${cost} $` : 'Neuf'}</button></div>`;
   }).join('');
@@ -1823,9 +1826,9 @@ addEventListener('click', e => {
   if (!b) return;
   if (b.dataset.buy) {
     const s = Rules.buyUpgrade(save, b.dataset.buy);
-    if (s) { save = s; storeSave(save); showSave(); $('endBank').textContent = `${save.bank} $`; }
+    if (s) { save = s; upgradeFx = Rules.upgradeEffects(save.upgrades); storeSave(save); showSave(); $('endBank').textContent = `${save.bank} $`; }
   } else if (b.dataset.repair && game.state === 'garage') {
-    ({ damage: game.damage, money: game.money } = Rules.repair(game.damage, b.dataset.repair, game.money));
+    ({ damage: game.damage, money: game.money } = Rules.repair(game.damage, b.dataset.repair, game.money, upgradeFx.repair));
     renderDamage();
   }
   if (game.state === 'garage') renderGarage(); else renderShop($('endShop'));

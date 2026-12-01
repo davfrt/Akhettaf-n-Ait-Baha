@@ -54,9 +54,10 @@ var Rules = {
   // Parts touchées par un choc selon le côté ; la carrosserie (Body) prend tous les coups
   HIT_PARTS: { front: ['engine', 'body'], side: ['steering', 'body'], rear: ['brakes', 'body'] },
 
-  // nouvel état des Damage (% par Part, plafonné à 100) après un choc de ce côté à cette vitesse (km/h)
-  hit(damage, side, kmh) {
-    const d = { ...damage }, amount = Rules.impactDamage(kmh);
+  // nouvel état des Damage (% par Part, plafonné à 100) après un choc de ce côté à cette vitesse (km/h) ;
+  // scale < 1 : carrosserie renforcée (upgradeEffects().damage)
+  hit(damage, side, kmh, scale = 1) {
+    const d = { ...damage }, amount = Rules.impactDamage(kmh) * scale;
     for (const p of Rules.HIT_PARTS[side]) d[p] = Math.min(100, d[p] + amount);
     return d;
   },
@@ -123,10 +124,32 @@ var Rules = {
   },
 
   // catalogue des Upgrades (ordre = ordre d'affichage au Garage) : save.upgrades[id] = nombre de niveaux achetés.
-  // Chaque niveau : nom affiché, prix en $ de Bank, Stars dépensées (niveaux du haut). Effets : #8, #15.
+  // Chaque niveau : nom affiché, prix en $ de Bank, Stars dépensées (niveaux du haut). Prix à régler en jouant.
+  // Effets : upgradeEffects ci-dessous ; nav : #8 ; seats : Carpool (#11) ; dispatch : clients en attente (#4, pas encore câblé).
   UPGRADES: {
     nav: { name: 'Navigation', levels: [{ name: 'GPS', cost: 150 }, { name: 'Flèche', cost: 400, stars: 3 }] },
+    seats: { name: 'Places', levels: [{ name: '2 clients', cost: 300 }, { name: '3 clients', cost: 800 }] },
     engine: { name: 'Moteur', levels: [{ name: 'Niveau 1', cost: 200 }, { name: 'Niveau 2', cost: 500 }, { name: 'Niveau 3', cost: 1000, stars: 5 }] },
+    tires: { name: 'Pneus', levels: [{ name: 'Niveau 1', cost: 150 }, { name: 'Niveau 2', cost: 400 }, { name: 'Niveau 3', cost: 900, stars: 5 }] },
+    brakes: { name: 'Freins', levels: [{ name: 'Niveau 1', cost: 150 }, { name: 'Niveau 2', cost: 400 }, { name: 'Niveau 3', cost: 900, stars: 5 }] },
+    body: { name: 'Carrosserie renforcée', levels: [{ name: 'Niveau 1', cost: 200 }, { name: 'Niveau 2', cost: 500 }, { name: 'Niveau 3', cost: 1000, stars: 5 }] },
+    comfort: { name: 'Confort', levels: [{ name: 'Climatisation', cost: 200 }, { name: 'Sièges', cost: 500 }] },
+    dispatch: { name: 'Radio', levels: [{ name: 'Niveau 1', cost: 250 }, { name: 'Niveau 2', cost: 600 }] },
+    mechanic: { name: 'Remise mécanicien', levels: [{ name: '−20 %', cost: 150 }, { name: '−40 %', cost: 400 }] },
+  },
+
+  // multiplicateurs des Upgrades achetés (save.upgrades), 1 = sans effet. speed : vitesse max ; grip : braquage
+  // et vitesse sur piste / hors route ; brake : freinage ; damage : Damage par choc ; comfort : Rules.tip ; repair : $ par %
+  upgradeEffects(upgrades) {
+    const at = (id, v) => v[Math.min(Math.max(0, upgrades[id] | 0), v.length - 1)];   // sauvegarde abîmée : niveau borné
+    return {
+      speed: at('engine', [1, 1.08, 1.16, 1.25]),
+      grip: at('tires', [1, 1.08, 1.16, 1.25]),
+      brake: at('brakes', [1, 1.15, 1.3, 1.5]),
+      damage: at('body', [1, 0.85, 0.7, 0.5]),
+      comfort: at('comfort', [1, 1.25, 1.5]),
+      repair: at('mechanic', [1, 0.8, 0.6]),
+    };
   },
 
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D

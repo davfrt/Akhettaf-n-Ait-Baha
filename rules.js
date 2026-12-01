@@ -107,5 +107,26 @@ var Rules = {
 
   // barre de temps d'un client : ne file qu'une fois à bord (aller le chercher n'est pas chronométré)
   tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
+
+  // Garage : réparer une Part coûte perPct $ par % (arrondi au $ supérieur), payé avec l'argent du Run ;
+  // s'il ne suffit pas, la Part est réparée d'autant que l'argent le permet. -> { damage, money }
+  repair(damage, part, money, perPct = 1) {
+    const spent = Math.min(money, Math.ceil(damage[part] * perPct));
+    return { damage: { ...damage, [part]: Math.max(0, damage[part] - spent / perPct) }, money: money - spent };
+  },
+
+  // catalogue des Upgrades (ordre = ordre d'affichage au Garage) : save.upgrades[id] = nombre de niveaux achetés.
+  // Chaque niveau : nom affiché, prix en $ de Bank, Stars dépensées (niveaux du haut). Effets : #8, #15.
+  UPGRADES: {
+    nav: { name: 'Navigation', levels: [{ name: 'GPS', cost: 150 }, { name: 'Flèche', cost: 400, stars: 3 }] },
+    engine: { name: 'Moteur', levels: [{ name: 'Niveau 1', cost: 200 }, { name: 'Niveau 2', cost: 500 }, { name: 'Niveau 3', cost: 1000, stars: 5 }] },
+  },
+
+  // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Bank ou Stars insuffisantes)
+  buyUpgrade(save, id) {
+    const u = Rules.UPGRADES[id], have = save.upgrades[id] || 0, lv = u && u.levels[have];
+    if (!lv || save.bank < lv.cost || save.stars < (lv.stars || 0)) return null;
+    return { ...save, bank: save.bank - lv.cost, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } };
+  },
 };
 if (typeof module !== 'undefined') module.exports = Rules;

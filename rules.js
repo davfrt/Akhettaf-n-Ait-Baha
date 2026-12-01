@@ -167,6 +167,8 @@ var Rules = {
     dispatch: { name: 'Radio', levels: [{ name: 'Niveau 1', cost: 250 }, { name: 'Niveau 2', cost: 600 }] },
     mechanic: { name: 'Remise mécanicien', levels: [{ name: '−20 %', cost: 150 }, { name: '−40 %', cost: 400 }] },
     horn: { name: 'Klaxon', levels: [{ name: 'Klaxon', cost: 250 }] },
+    // requires : id d'un autre Upgrade dont il faut au moins le niveau 1 (Rules.buyUpgrade)
+    traffic: { name: 'Trafic', requires: 'nav', levels: [{ name: 'Voitures sur la minimap', cost: 200 }] },
   },
 
   // Klaxon (#14) : utilisable une fois acheté (level > 0) et rechargé
@@ -194,6 +196,7 @@ var Rules = {
       clients: at('dispatch', [1, 1.25, 1.5]),
       shiny: at('dispatch', [1, 1.5, 2]),
       seats: at('seats', [1, 2, 3]),
+      traffic: at('traffic', [false, true]),
     };
   },
 
@@ -232,10 +235,11 @@ var Rules = {
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
   navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },
 
-  // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Bank ou Stars insuffisantes)
+  // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Upgrade requis manquant,
+  // Bank ou Stars insuffisantes)
   buyUpgrade(save, id) {
     const u = Rules.UPGRADES[id], have = save.upgrades[id] || 0, lv = u && u.levels[have];
-    if (!lv || save.bank < lv.cost || save.stars < (lv.stars || 0)) return null;
+    if (!lv || (u.requires && !(save.upgrades[u.requires] > 0)) || save.bank < lv.cost || save.stars < (lv.stars || 0)) return null;
     return { ...save, bank: save.bank - lv.cost, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } };
   },
 };

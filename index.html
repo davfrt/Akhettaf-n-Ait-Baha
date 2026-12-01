@@ -1636,9 +1636,9 @@ const minimap = {
     // tracé GPS (Upgrade nav)
     if (showRoute && this.target) this.drawRoutes(g, toScreen);
 
-    // autres voitures : petits points
+    // autres voitures : petits points (Upgrade Trafic)
     g.fillStyle = '#d6d9de'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1;
-    for (const c of traffic.cars) {
+    if (upgradeFx.traffic) for (const c of traffic.cars) {
       if (!c.mesh.visible) continue;
       const [cx, cy] = toScreen(c.x, c.z);
       if (Math.hypot(cx - R, cy - R) > R - 4) continue;
@@ -1933,7 +1933,8 @@ function renderShop(el) {
   el.innerHTML = `<div class="row"><span>Banque : <b>${save.bank} $</b></span><span>⭐ ${save.stars}</span></div>`
     + Object.entries(Rules.UPGRADES).map(([id, u]) => {
       const have = save.upgrades[id] || 0, lv = u.levels[have];
-      return `<div class="row"><span>${u.name} <small>${have}/${u.levels.length}</small></span>` + (lv
+      const req = u.requires && !save.upgrades[u.requires] ? ` <small>(${Rules.UPGRADES[u.requires].levels[0].name} requis)</small>` : '';
+      return `<div class="row"><span>${u.name} <small>${have}/${u.levels.length}</small>${req}</span>` + (lv
         ? `<button data-buy="${id}" ${Rules.buyUpgrade(save, id) ? '' : 'disabled'}>${lv.name} · ${lv.cost} $${lv.stars ? ` + ${lv.stars} ⭐` : ''}</button>`
         : '<b>Max</b>') + '</div>';
     }).join('');

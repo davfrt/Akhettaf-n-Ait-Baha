@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PNJ — banc d'essai</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; overflow:hidden; background:#cfd8de; color:#1b1d24;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  canvas { display:block; }
+  #bar { position:fixed; top:0; left:0; right:0; display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center;
+    padding:10px 16px; background:rgba(27,29,36,.88); color:#fff; font-size:14px; z-index:2; }
+  #bar b { color:#ffcc1f; font-size:16px; margin-right:6px; }
+  #bar label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+  #bar input[type=range] { width:110px; }
+  #status { margin-left:auto; opacity:.8; font-size:12px; }
+  .lbl { position:fixed; transform:translate(-50%, 0); text-align:center; pointer-events:none; font-size:12px; line-height:1.3;
+    text-shadow:0 1px 0 rgba(255,255,255,.7); white-space:nowrap; z-index:1; }
+  .lbl b { display:block; font-size:13px; }
+  .row { position:fixed; left:12px; font-weight:800; font-size:13px; text-transform:uppercase; letter-spacing:.5px;
+    background:#1b1d24; color:#fff; padding:4px 8px; border-radius:6px; z-index:1; pointer-events:none; }
+  .row small { display:block; text-transform:none; letter-spacing:0; font-weight:500; opacity:.8; }
+  #err { position:fixed; bottom:10px; left:10px; right:10px; color:#b00020; font-weight:700; white-space:pre-wrap; z-index:3; }
+</style>
+<script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }
+</script>
+<!-- les 6 GLB optimisés en base64 (tools/models/optimize_npcs.py) : ouverture en file:// -->
+<script src="../../assets/models/npcs.js"></script>
+</head>
+<body>
+<div id="bar">
+  <b>PNJ — banc d'essai</b>
+  <label><input type="checkbox" id="turn"> Plateau tournant (voir le dos)</label>
+  <label><input type="checkbox" id="skel"> Squelettes</label>
+  <label>Vitesse du clip <input type="range" id="speed" min="0" max="2" step="0.05" value="1"> <span id="speedV">1.00</span></label>
+  <span id="status">Chargement…</span>
+</div>
+<div id="err"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const $ = id => document.getElementById(id);
+const fail = e => { console.error(e); $('err').textContent += (e && e.message || e) + '\n'; };
+addEventListener('error', e => fail(e.error || e.message));
+addEventListener('unhandledrejection', e => fail(e.reason));
+
+const NPCS = [
+  { id: 'npc01', name: 'Homme âgé, djellaba', h: 1.70 },
+  { id: 'npc02', name: 'Femme âgée, châle', h: 1.60 },
+  { id: 'npc03', name: 'Femme, djellaba bleue', h: 1.65 },
+  { id: 'npc04', name: 'Commerçant', h: 1.75 },
+  { id: 'npc05', name: 'Étudiante', h: 1.65 },
+  { id: 'npc06', name: 'Ado, maillot rouge', h: 1.65 },
+];
+const ROWS = [
+  { key: 'rest',     title: 'Repos',            sub: 'pose de liaison, sans animation' },
+  { key: 'direct',   title: 'Marche — directe', sub: 'rotations de npc01 copiées telles quelles' },
+  { key: 'relative', title: 'Marche — relative', sub: 'q = repos_cible · repos_npc01⁻¹ · q_clip' },
+  { key: 'world',    title: 'Marche — monde',    sub: 'delta en espace monde (comme retargetClip)' },
+];
+const COL_W = 1.7, ROW_H = 2.6;
+
+/* ---- scène ---- */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xcfd8de);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a66, 1.6));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.0);
+sun.position.set(3, 8, 6); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 6, bottom: -6, near: 0.5, far: 30 });
+scene.add(sun);
+// longue focale : vue presque orthographique, légèrement plongeante pour voir les pieds sur le sol
+const camera = new THREE.PerspectiveCamera(18, 1, 1, 200);
+
+const rowY = r => (1 - r) * ROW_H;                 // rangée 0 en haut
+const colX = c => (c - (NPCS.length - 1) / 2) * COL_W;
+for (let r = 0; r < ROWS.length; r++) {
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(NPCS.length * COL_W + 0.4, 0.04, 1.6),
+    new THREE.MeshLambertMaterial({ color: 0xb9a68a }));
+  floor.position.set(0, rowY(r) - 0.02, 0); floor.receiveShadow = true;
+  scene.add(floor);
+  const grid = new THREE.GridHelper(NPCS.length * COL_W, NPCS.length * COL_W * 4, 0x7d6c55, 0x9c8a70);
+  grid.scale.z = 1.6 / (NPCS.length * COL_W);
+  grid.position.set(0, rowY(r) + 0.002, 0);
+  scene.add(grid);
+}
+
+// ?col=N (0-5) : gros plan sur un seul modèle (ses 3 rangées)
+const FOCUS = new URLSearchParams(location.search).has('col') ? +new URLSearchParams(location.search).get('col') : null;
+function fit() {
+  const BAR = 44, w = innerWidth, h = innerHeight - BAR;
+  renderer.setSize(w, innerHeight);
+  camera.aspect = w / innerHeight;
+  camera.setViewOffset(w, innerHeight, 0, -BAR / 2, w, innerHeight); // centre la vue sous la barre
+  const top = rowY(0) + 2.3, bottom = rowY(ROWS.length - 1) - 0.15;
+  const totalW = FOCUS === null ? NPCS.length * COL_W + 1.2 : COL_W * 1.1, totalH = top - bottom;
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const dist = Math.max(totalH / (2 * Math.tan(vfov / 2)) * (innerHeight / h), totalW / (2 * Math.tan(vfov / 2) * camera.aspect));
+  const cx = FOCUS === null ? 0 : colX(FOCUS), cy = (top + bottom) / 2;
+  camera.position.set(cx, cy + dist * Math.sin(0.12), dist * Math.cos(0.12));
+  camera.lookAt(cx, cy, 0);
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', fit); fit();
+
+/* ---- chargement ---- */
+const loader = new GLTFLoader();
+async function loadNpc(id) {
+  const b64 = window.NPC_GLB_B64 && window.NPC_GLB_B64[id];
+  const buf = b64 ? Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer
+                  : await (await fetch(`../../assets/models/${id}.glb`)).arrayBuffer();
+  return loader.parseAsync(buf, '');
+}
+
+// rotations de repos de chaque os (nœuds glTF = pose de liaison)
+const restOf = root => { const m = {}; root.traverse(o => { if (o.isBone) m[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; }); return m; };
+
+// clip de marche adapté à un modèle : rotations seules (+ balancement vertical des hanches à l'échelle)
+function buildClip(src, srcRest, dstRest, mode) {
+  const tracks = [];
+  const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion();
+  for (const t of src.tracks) {
+    const dot = t.name.lastIndexOf('.'), bone = t.name.slice(0, dot), prop = t.name.slice(dot + 1);
+    if (!dstRest[bone] || !srcRest[bone]) continue;
+    if (prop === 'quaternion') {
+      const v = t.values.slice();
+      if (mode === 'relative') {
+        const rT = dstRest[bone].q, rSinv = srcRest[bone].q.clone().invert();
+        for (let i = 0; i < v.length; i += 4) {
+          qc.fromArray(v, i);
+          qa.copy(rT).multiply(qb.copy(rSinv).multiply(qc)).toArray(v, i);
+        }
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(t.name, t.times.slice(), v));
+    } else if (prop === 'position' && bone === 'Hips') {
+      // X/Z : pose de repos de la cible (pas de dérive) ; Y : balancement de npc01 mis à l'échelle de la cible
+      const s = srcRest.Hips.p, d = dstRest.Hips.p, k = d.y / s.y, v = t.values.slice();
+      for (let i = 0; i < v.length; i += 3) { v[i] = d.x; v[i + 1] = d.y + (v[i + 1] - s.y) * k; v[i + 2] = d.z; }
+      tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times.slice(), v));
+    }
+    // autres translations et toutes les échelles : supprimées (longueurs d'os propres à chaque modèle)
+  }
+  return new THREE.AnimationClip(`walk_${mode}`, src.duration, tracks);
+}
+
+// retarget en espace monde, précalculé une fois : pour chaque os,
+//   W_cible(t) = W_npc01(t) · W_npc01_repos⁻¹ · W_cible_repos   puis   local = W_parent(t)⁻¹ · W_cible(t)
+// indépendant des axes locaux de chaque squelette (c'est ce qui diffère sur npc02)
+function buildWorldClip(srcBase, clip, srcRest, dstBase, dstRest) {
+  const byName = root => { const m = {}; root.traverse(o => { if (o.isBone) m[o.name] = o; }); return m; };
+  const src = SkeletonUtils.clone(srcBase);
+  src.updateMatrixWorld(true); dstBase.updateMatrixWorld(true);
+  const sb = byName(src), db = byName(dstBase);
+  const wq = o => o.getWorldQuaternion(new THREE.Quaternion());
+  const restSW = {}, restDW = {};
+  for (const n in sb) restSW[n] = wq(sb[n]);
+  for (const n in db) restDW[n] = wq(db[n]);
+  const order = []; dstBase.traverse(o => { if (o.isBone) order.push(o.name); }); // parents d'abord
+  const rootW = wq(db.Hips.parent);
+  const mixer = new THREE.AnimationMixer(src);
+  mixer.clipAction(clip).play();
+  const times = clip.tracks.find(t => t.name === 'Hips.quaternion').times;
+  const out = Object.fromEntries(order.map(n => [n, new Float32Array(times.length * 4)]));
+  const W = {}, d = new THREE.Quaternion(), l = new THREE.Quaternion(), pinv = new THREE.Quaternion();
+  times.forEach((t, k) => {
+    mixer.setTime(Math.min(t, clip.duration - 1e-4));
+    src.updateMatrixWorld(true);
+    for (const n of order) {
+      const p = db[n].parent, parentW = p && p.isBone ? W[p.name] : rootW;
+      W[n] = W[n] || new THREE.Quaternion();
+      if (sb[n]) { d.copy(wq(sb[n])).multiply(restSW[n].clone().invert()); W[n].copy(d).multiply(restDW[n]); }
+      else W[n].copy(parentW).multiply(db[n].quaternion);
+      l.copy(pinv.copy(parentW).invert()).multiply(W[n]).toArray(out[n], k * 4);
+    }
+  });
+  const tracks = order.map(n => new THREE.QuaternionKeyframeTrack(`${n}.quaternion`, times.slice(), out[n]));
+  const hips = buildClip(clip, srcRest, dstRest, 'direct').tracks.find(t => t.name === 'Hips.position');
+  if (hips) tracks.push(hips);
+  return new THREE.AnimationClip('walk_world', clip.duration, tracks);
+}
+
+const mixers = [], turntables = [], helpers = [], labels = [];
+let speed = 1;
+
+try {
+  const gltfs = await Promise.all(NPCS.map(n => loadNpc(n.id)));
+  const walk = gltfs[0].animations.find(a => /walk/i.test(a.name)) || gltfs[0].animations[0];
+  if (!walk) throw new Error('npc01 : clip de marche introuvable');
+  const srcRest = restOf(gltfs[0].scene);
+  const info = [];
+
+  NPCS.forEach((n, c) => {
+    const base = gltfs[c].scene;
+    let tris = 0;
+    base.traverse(o => {
+      if (!o.isMesh) return;
+      tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+      o.material.metalness = 0;  // glTF : métal à 100 % par défaut -> noir sans carte d'environnement
+      o.material.roughness = 0.85;
+      o.castShadow = true;
+      o.frustumCulled = false;   // la boîte englobante d'un maillage skinné ne suit pas l'animation
+    });
+    const dstRest = restOf(base);
+    // mise à l'échelle sur la taille réelle, pieds au sol (pose de repos)
+    base.updateMatrixWorld(true);  // sinon la boîte « précise » du maillage skinné utilise des os non placés
+    const box = new THREE.Box3().setFromObject(base, true), size = box.getSize(new THREE.Vector3());
+    const scale = n.h / size.y;
+    info.push(`${n.id} ${Math.round(tris)} tri`);
+
+    ROWS.forEach((row, r) => {
+      const inst = SkeletonUtils.clone(base);
+      const holder = new THREE.Group();
+      inst.scale.setScalar(scale);
+      inst.position.set(-(box.min.x + size.x / 2) * scale, -box.min.y * scale, -(box.min.z + size.z / 2) * scale);
+      holder.add(inst);
+      holder.position.set(colX(c), rowY(r), 0);
+      scene.add(holder);
+      turntables.push(holder);
+      const sh = new THREE.SkeletonHelper(inst); sh.visible = false; scene.add(sh); helpers.push(sh);
+      if (row.key !== 'rest') {
+        const mixer = new THREE.AnimationMixer(inst);
+        const clip = row.key === 'world' ? buildWorldClip(gltfs[0].scene, walk, srcRest, base, dstRest)
+                                         : buildClip(walk, srcRest, dstRest, row.key);
+        const action = mixer.clipAction(clip);
+        // déphasage pour ne pas avoir 6 clones synchrones ; ?t=secondes fige une phase (captures)
+        action.time = (c * 0.37 + (+new URLSearchParams(location.search).get('t') || 0)) % walk.duration;
+        action.play();
+        mixers.push(mixer);
+      }
+    });
+
+    const el = document.createElement('div');
+    el.className = 'lbl';
+    el.innerHTML = `<b>${n.id}</b>${n.name}<br>${n.h.toFixed(2)} m · ${Math.round(tris)} tri`;
+    document.body.appendChild(el);
+    labels.push({ el, x: colX(c) });
+  });
+
+  ROWS.forEach((row, r) => {
+    const el = document.createElement('div');
+    el.className = 'row';
+    el.innerHTML = `${row.title}<small>${row.sub}</small>`;
+    document.body.appendChild(el);
+    labels.push({ el, row: r });
+  });
+
+  $('status').textContent = `${NPCS.length} modèles · clip « ${walk.name} » ${walk.duration.toFixed(1)} s · ${info.join(' · ')}`;
+  window.__ready = true;
+} catch (e) { fail(e); }
+
+$('skel').onchange = e => helpers.forEach(h => h.visible = e.target.checked);
+if (new URLSearchParams(location.search).has('skel')) { $('skel').checked = true; helpers.forEach(h => h.visible = true); }
+$('speed').oninput = e => { speed = +e.target.value; $('speedV').textContent = speed.toFixed(2); };
+
+/* ---- boucle ---- */
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+function placeLabels() {
+  for (const l of labels) {
+    if (l.row === undefined) {
+      v.set(l.x, rowY(0) + 2.25, 0).project(camera);
+      l.el.style.left = `${(v.x + 1) / 2 * innerWidth}px`;
+      l.el.style.top = `${(1 - v.y) / 2 * innerHeight}px`;
+    } else {
+      v.set(0, rowY(l.row) + 1.0, 0).project(camera);
+      l.el.style.top = `${(1 - v.y) / 2 * innerHeight}px`;
+    }
+  }
+}
+function loop() {
+  const dt = Math.min(0.05, clock.getDelta());
+  for (const m of mixers) m.update(dt * speed);
+  if ($('turn').checked) for (const t of turntables) t.rotation.y += dt * 0.8;
+  placeLabels();
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

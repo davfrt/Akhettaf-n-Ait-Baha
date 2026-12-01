@@ -29,12 +29,16 @@
   #hint { bottom:30px; left:50%; transform:translateX(-50%); background:var(--panel); padding:8px 16px; border-radius:20px; font-size:16px; text-align:center; min-width:250px; visibility:hidden; }
   #hintBar { height:6px; border-radius:3px; background:rgba(255,255,255,.2); margin-top:6px; overflow:hidden; }
   #hintFill { height:100%; width:0; background:var(--green); }
+  #minimap { left:16px; bottom:24px; width:var(--mm); height:var(--mm); border-radius:50%; --mm:min(200px, 34vw);
+    box-shadow:0 4px 14px rgba(0,0,0,.45); }
   #attrib { position:fixed; left:8px; bottom:4px; font-size:11px; color:#fff; opacity:.85; pointer-events:none; text-shadow:0 1px 2px rgba(0,0,0,.8); }
 
   #flash { position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity .4s; }
   .float { position:fixed; left:50%; top:40%; font-size:42px; font-weight:800; color:var(--green); text-align:center;
     text-shadow:0 3px 6px rgba(0,0,0,.6); pointer-events:none; animation:floatUp 1.5s ease-out forwards; white-space:nowrap; }
   .float small { display:block; font-size:20px; color:var(--yellow); }
+  .float.bad { color:var(--red); font-size:34px; }
+  .float.bad small { color:#fff; }
   @keyframes floatUp {
     0%   { opacity:0; transform:translate(-50%,20px) scale(.8); }
     15%  { opacity:1; transform:translate(-50%,0) scale(1.1); }
@@ -86,6 +90,7 @@
 <div id="money" class="hud">0 $<small>0 course</small></div>
 <div id="speed" class="hud">0 <span>km/h</span></div>
 <div id="hint" class="hud"><span id="hintText">Arrête-toi dans la zone</span><div id="hintBar"><div id="hintFill"></div></div></div>
+<canvas id="minimap" class="hud"></canvas>
 <div id="attrib">© OpenStreetMap contributors</div>
 <div id="flash"></div>
 
@@ -139,6 +144,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 /* ============================================================
    CONSTANTES (réglage du gameplay)
@@ -573,10 +579,10 @@ function buildCityFromData(data, scene) {
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
       const d = Math.hypot(bx - ax, bz - az);
-      const s = { ax, az, bx, bz, hw, road: rd, s0, len: d };
-      segs.insert(s, Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw);
       const a = nodeOf(ax, az), b = nodeOf(bx, bz);
-      graph.adj[a].push([b, d]); graph.adj[b].push([a, d]);
+      const s = { ax, az, bx, bz, hw, road: rd, s0, len: d, na: a, nb: b };
+      segs.insert(s, Math.min(ax, bx) - hw, Math.min(az, bz) - hw, Math.max(ax, bx) + hw, Math.max(az, bz) + hw);
+      graph.adj[a].push([b, d, rd]); graph.adj[b].push([a, d, rd]);   // rd : la rue (circulation)
       s0 += d;
     }
   }
@@ -637,13 +643,16 @@ function buildCityFromData(data, scene) {
   const MAIN_ROADS = new Set(['primary', 'secondary', 'tertiary']);
   const SIN20 = Math.sin(20 * Math.PI / 180);
 
+  let bFail = 0;
   for (const b of data.buildings) {
     const poly = b.pts.map(([e, n]) => W(e, n));
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
     for (const [x, z] of poly) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
     colliders.insert({ poly, minX, minZ, maxX, maxZ }, minX, minZ, maxX, maxZ);
-    try { addBuilding(b, poly); } catch (e) { /* empreinte invalide : ignorée */ }
+    // un bâtiment non dessiné garde sa collision = mur invisible : on le signale au lieu de l'ignorer
+    try { addBuilding(b, poly); } catch (e) { if (!bFail++) console.warn(`[bâtiments] ${b.id} non dessiné`, e); }
   }
+  if (bFail) console.warn(`[bâtiments] ${bFail} bâtiment(s) non dessiné(s) mais bloquants (murs invisibles)`);
 
   function addBuilding(b, poly) {
     const rnd = mulberry32(hashStr(String(b.id)));
@@ -670,7 +679,10 @@ function buildCityFromData(data, scene) {
     const hue = 0.08 + (rnd() * 8 - 4) / 360, sat = rnd() * 0.08, val = 0.9 + rnd() * 0.15;
     const tint = new THREE.Color().setHSL(hue, 1, 0.5).lerp(new THREE.Color(1, 1, 1), 1 - sat).multiplyScalar(val);
     const modTint = tint.clone();
-    if (BASE_LIN[base] && base !== T_OCHRE) modTint.multiply(BASE_LIN[base].clone().multiply(new THREE.Color(1, 1, 1).divide(BASE_LIN[T_OCHRE])));
+    if (BASE_LIN[base] && base !== T_OCHRE) {   // base / ocre, composante par composante (THREE.Color n'a pas de divide())
+      const o = BASE_LIN[T_OCHRE];
+      modTint.multiply(BASE_LIN[base].clone().multiply(new THREE.Color(1 / o.r, 1 / o.g, 1 / o.b)));
+    }
 
     // arêtes : normale extérieure, côté gauche/droit vu de la rue (UV jamais en miroir), rapport aux routes
     const edges = [];
@@ -840,7 +852,7 @@ function buildCityFromData(data, scene) {
     const key = name + '|' + p.kind;
     if (seen.has(key)) continue; // ex. deux arrêts « Terminus Ait Baha »
     seen.add(key);
-    destinations.push({ spot: best, name, kind: p.kind });
+    destinations.push({ spot: best, name, kind: p.kind, x, z });   // x, z : le lieu lui-même (le client s'y dirige)
   }
 
   // ---- minarets à côté des lieux de culte : faces texturées « minaret_shaft », dans le mesh des bâtiments
@@ -883,6 +895,8 @@ function buildCityFromData(data, scene) {
   }
 
   // ---- trottoirs du centre (R1 / R2 en ville) : bande de 2 m max à w/2 + 0,2 m, dessus à +0,15 m, bordure face à la route
+  const sidewalks = new SpatialHash(10);   // dalles réellement posées (les piétons y marchent à +0,15 m)
+  const sidewalkAt = (x, z) => { for (const s of sidewalks.query(x, z, 0)) if (pointInPoly(x, z, s.poly)) return true; return false; };
   for (const rd of data.roads) {
     if (!(rd._cls === R_MAIN || rd._cls === R_STREET) || !rd.in_town || rd.bridge) continue;
     const sm = rd._sm, fr = frames(sm), inner = rd.w / 2 + 0.2;
@@ -903,6 +917,7 @@ function buildCityFromData(data, scene) {
         const P = (k, d) => { const [x, z] = sm[k], o = fr[k]; return [x + o.lx * side * d, z + o.lz * side * d]; };
         const [ax, az] = P(i, inner), [bx, bz] = P(i + 1, inner), [cx, cz] = P(i + 1, inner + w), [dx, dz] = P(i, inner + w);
         const top = (x, z) => heightAt(x, z) + 0.15;
+        sidewalks.insert({ poly: [[ax, az], [bx, bz], [cx, cz], [dx, dz]] }, Math.min(ax, bx, cx, dx), Math.min(az, bz, cz, dz), Math.max(ax, bx, cx, dx), Math.max(az, bz, cz, dz));
         RB.quadUp(5, [ax, top(ax, az), az], [bx, top(bx, bz), bz], [cx, top(cx, cz), cz], [dx, top(dx, dz), dz], ONE, true);
         // bordure verticale de 0,15 m côté chaussée
         RB.quadUp(5, [ax, top(ax, az), az], [bx, top(bx, bz), bz], [bx, top(bx, bz) - 0.17, bz], [ax, top(ax, az) - 0.17, az], CURB, false);
@@ -926,11 +941,11 @@ function buildCityFromData(data, scene) {
   bmesh.castShadow = bmesh.receiveShadow = true;
   scene.add(bmesh);
 
-  return { heightAt, groundY, hitsCollider, nearestRoad, spawnPoints, destinations, bounds, graph };
+  return { heightAt, groundY, hitsCollider, nearestRoad, nearCollider, sidewalkAt, spawnPoints, destinations, bounds, graph };
 }
 
 /* ---- plus court chemin sur le réseau routier (Dijkstra, tas binaire) ---- */
-function dijkstra(graph, sources) { // sources: [[nodeId, dist0], ...]
+function dijkstra(graph, sources, prev = null) { // sources: [[nodeId, dist0], ...] ; prev (Int32Array) : prédécesseurs, -1 = source
   const n = graph.x.length, dist = new Float64Array(n).fill(Infinity);
   const heap = [];
   const push = (d, v) => { heap.push([d, v]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
@@ -939,7 +954,7 @@ function dijkstra(graph, sources) { // sources: [[nodeId, dist0], ...]
   while (heap.length) {
     const [d, v] = pop();
     if (d > dist[v]) continue;
-    for (const [w, c] of graph.adj[v]) if (d + c < dist[w]) { dist[w] = d + c; push(d + c, w); }
+    for (const [w, c] of graph.adj[v]) if (d + c < dist[w]) { dist[w] = d + c; if (prev) prev[w] = v; push(d + c, w); }
   }
   return dist;
 }
@@ -1052,6 +1067,7 @@ function updateTaxi(dt) {
   const left = keys.KeyA || keys.ArrowLeft, right = keys.KeyD || keys.ArrowRight;
   const hb = keys.Space;
 
+  taxi.px = taxi.pos.x; taxi.pz = taxi.pos.z; // position avant ce pas : un piéton touché y renvoie le taxi
   const nr = city.nearestRoad(taxi.pos.x, taxi.pos.z, 12);
   taxi.onRoad = !!nr && nr.edgeDist < 0.6;
   // revêtement sous le taxi : route principale / rue / piste ; hors route = réglages piste + ralentissement hors route
@@ -1198,7 +1214,7 @@ function planRide() {
     const d1 = spotDist(dT, a);
     const dA = dijkstra(G, a.links);
     const ok = b => b !== a && isFinite(spotDist(dA, b)) && flat(a.zone, b.zone) >= 60 && estimate(d1 + spotDist(dA, b)) <= CFG.RIDE_MAX;
-    const mk = (b, place = null) => ({ a, b, place, straight: flat(a.zone, b.zone), path: d1 + spotDist(dA, b), time: Math.round(clamp(estimate(d1 + spotDist(dA, b)), CFG.RIDE_MIN, CFG.RIDE_MAX)) });
+    const mk = (b, place = null) => ({ a, b, place, toA: d1, straight: flat(a.zone, b.zone), path: d1 + spotDist(dA, b), time: Math.round(clamp(estimate(d1 + spotDist(dA, b)), CFG.RIDE_MIN, CFG.RIDE_MAX)) });
     if (wantPlace) {
       const places = shuffle(city.destinations.filter(d => ok(d.spot)));
       if (places.length) return mk(places[0].spot, places[0]);
@@ -1220,22 +1236,27 @@ function newRide() {
   game.phase = 'pickup';
   game.timeAllot = game.timeLeft = r.time;
   game.hold = 0;
+  // le client est un des piétons (§5) ; la capsule ne sert plus que si les piétons n'ont pas pu se charger
+  r.client = peds.list.length ? peds.assignClient(r.a, r.toA) : null;
   client.position.set(r.a.client.x, city.heightAt(r.a.client.x, r.a.client.z), r.a.client.z);
   client.userData.body.material.color.setHSL(Math.random(), 0.6, 0.55);
-  client.visible = true;
+  client.visible = !r.client;
   pickupMarker.position.set(r.a.zone.x, city.heightAt(r.a.zone.x, r.a.zone.z), r.a.zone.z); pickupMarker.visible = true;
   destMarker.visible = false;
   arrow.material.color.set(0x3ddc84); arrow.material.emissive.set(0x114422);
+  minimap.setTarget(r.a, 'pickup');
 }
 
 function onBoard() {
   game.phase = 'dropoff';
   game.hold = 0;
   client.visible = false;
+  if (game.ride.client) peds.board(game.ride.client);
   pickupMarker.visible = false;
   const z = game.ride.b.zone;
   destMarker.position.set(z.x, city.heightAt(z.x, z.z), z.z); destMarker.visible = true;
   arrow.material.color.set(0xffcc1f); arrow.material.emissive.set(0x443300);
+  minimap.setTarget(game.ride.b, 'dropoff');
   flash('#3ddc84', 0.25);
 }
 
@@ -1248,6 +1269,7 @@ function onDropoff() {
   const where = game.ride.place ? `Arrivé : ${esc(game.ride.place.name)}` : '';
   floatText(`+${fare + bonus} $`, [where, fast ? `Rapide ! +${bonus} $ de pourboire` : ''].filter(Boolean).join('<br>'));
   flash('#3ddc84', 0.35);
+  if (game.ride.client) peds.release(game.ride.client, game.ride.place);   // avant newRide : il n'est plus libre
   newRide();
 }
 
@@ -1261,9 +1283,14 @@ function updateRide(dt) {
   const stopped = Math.abs(taxi.speed) < CFG.STOP_SPEED;
   const need = game.phase === 'pickup' ? CFG.BOARD_TIME : CFG.DROP_TIME;
 
-  if (inZone && stopped) game.hold += dt; else game.hold = 0;
+  // le piéton-client doit être arrivé au bord du trottoir avant de monter (s'il marche encore, il se presse)
+  const cl = game.ride.client, name = cl ? esc(cl.name) : 'Le client';
+  const ready = game.phase !== 'pickup' || !cl || cl.role === 'waiting';
+  if (cl && game.phase === 'pickup' && inZone && stopped && !ready) cl.hurry = true;
+  if (inZone && stopped && ready) game.hold += dt; else game.hold = 0;
   ui.hint.style.visibility = inZone ? 'visible' : 'hidden';
-  ui.hintText.textContent = !stopped ? 'Arrête-toi dans la zone !' : (game.phase === 'pickup' ? 'Le client monte…' : 'Le client descend…');
+  ui.hintText.textContent = !stopped ? 'Arrête-toi dans la zone !' : !ready ? `${name} arrive…`
+    : (game.phase === 'pickup' ? `${name} monte…` : `${name} descend…`);
   ui.hintFill.style.width = `${Math.min(1, game.hold / need) * 100}%`;
   if (game.hold >= need) { game.phase === 'pickup' ? onBoard() : onDropoff(); return; }
 
@@ -1273,10 +1300,12 @@ function updateRide(dt) {
 
   const place = game.ride.place;
   ui.status.innerHTML = game.phase === 'pickup'
-    ? `Va chercher le client<small>${Math.round(dist)} m · zone verte${place ? ` · il va à : ${esc(place.name)}` : ''}</small>`
-    : place
-      ? `Destination : ${esc(place.name)}<small>${Math.round(dist)} m · zone jaune</small>`
-      : `Course : ${Math.round(game.ride.straight)} m<small>Destination à ${Math.round(dist)} m · zone jaune</small>`;
+    ? `Va chercher ${cl ? name : 'le client'}<small>${Math.round(dist)} m · zone verte${place ? ` · va à : ${esc(place.name)}` : ''}</small>`
+    : cl
+      ? `Client : ${name} → ${place ? esc(place.name) : `${Math.round(game.ride.straight)} m`}<small>Destination à ${Math.round(dist)} m · zone jaune</small>`
+      : place
+        ? `Destination : ${esc(place.name)}<small>${Math.round(dist)} m · zone jaune</small>`
+        : `Course : ${Math.round(game.ride.straight)} m<small>Destination à ${Math.round(dist)} m · zone jaune</small>`;
 }
 
 /* ============================================================
@@ -1300,9 +1329,9 @@ function flash(color, alpha) {
   ui.flash.style.opacity = alpha;
   requestAnimationFrame(() => { ui.flash.style.transition = 'opacity .5s'; ui.flash.style.opacity = 0; });
 }
-function floatText(main, sub) {
+function floatText(main, sub, cls = '') {
   const d = document.createElement('div');
-  d.className = 'float';
+  d.className = 'float ' + cls;
   d.innerHTML = main + (sub ? `<small>${sub}</small>` : '');
   document.body.appendChild(d);
   setTimeout(() => d.remove(), 1600);
@@ -1318,6 +1347,159 @@ function updateHUD() {
   ui.speed.innerHTML = `${Math.round(Math.abs(taxi.speed) * 3.6)} <span>km/h</span>${taxi.onRoad ? (street ? `<small>${street}</small>` : '') : '<small>Hors route</small>'}`;
 }
 
+/* ============================================================
+   Minimap (style GTA) : carte tournante centrée sur le taxi, blip du client
+   puis de la destination, et tracé GPS par les rues (Dijkstra depuis la cible)
+   ============================================================ */
+const minimap = {
+  cv: $('minimap'), ctx: null, base: null, S: 2, // S : pixels de la carte de fond par mètre
+  viewR: 120, target: null, color: '#3ddc84', kind: 'pickup', dist: null, prev: null, route: [], routeT: 0,
+
+  // carte de fond dessinée une seule fois : sol, eau, bâtiments, routes
+  init(data) {
+    const b = city.bounds, S = this.S;
+    const c = this.base = document.createElement('canvas');
+    c.width = Math.ceil(2 * b.halfE * S); c.height = Math.ceil(2 * b.halfN * S);
+    const g = c.getContext('2d');
+    const P = (e, n) => [(e + b.halfE) * S, (b.halfN - n) * S]; // est/nord -> pixel (nord en haut)
+    const path = (pts, close) => { g.beginPath(); pts.forEach(([e, n], i) => { const [x, y] = P(e, n); i ? g.lineTo(x, y) : g.moveTo(x, y); }); if (close) g.closePath(); };
+    g.fillStyle = '#3b4136'; g.fillRect(0, 0, c.width, c.height);
+    const water = data.water || { lines: [], colliders: [] };
+    g.fillStyle = '#3f7fa6';
+    for (const w of water.colliders) { path(w, true); g.fill(); }
+    g.strokeStyle = '#3f7fa6'; g.lineCap = g.lineJoin = 'round';
+    for (const wl of water.lines) { g.lineWidth = Math.max(wl.w, 3) * S; path(wl.pts); g.stroke(); }
+    g.fillStyle = '#5b6157';
+    for (const bd of data.buildings) { path(bd.pts, true); g.fill(); }
+    // routes : pistes d'abord, puis rues, puis grands axes par-dessus (bordure sombre + cœur clair)
+    const order = [R_TRACK, R_STREET, R_MAIN];
+    const style = { [R_TRACK]: ['#7a6a4c', '#a8926a'], [R_STREET]: ['#20232a', '#c9ccd1'], [R_MAIN]: ['#20232a', '#eef0f3'] };
+    for (const pass of [0, 1]) for (const cls of order) {
+      g.strokeStyle = style[cls][pass];
+      for (const rd of data.roads) {
+        if (rd._cls !== cls) continue;
+        const w = Math.max(rd.w, cls === R_MAIN ? 9 : cls === R_STREET ? 6 : 4);
+        g.lineWidth = (pass ? w : w + 3) * S;
+        path(rd.pts); g.stroke();
+      }
+    }
+  },
+
+  // nouvelle cible : distances de toutes les intersections vers elle (une seule fois par phase)
+  setTarget(spot, kind) {
+    const G = city.graph;
+    this.target = spot.zone; this.kind = kind;
+    this.color = kind === 'pickup' ? '#3ddc84' : '#ffcc1f';
+    this.prev = new Int32Array(G.x.length).fill(-1);
+    this.dist = dijkstra(G, spot.links, this.prev);
+    this.links = new Set(spot.links.map(l => l[0]));
+    this.routeT = 0;
+  },
+
+  // tracé GPS : taxi -> intersection la plus favorable -> ... -> cible
+  updateRoute() {
+    const G = city.graph, T = this.target, route = [[taxi.pos.x, taxi.pos.z]];
+    const nr = city.nearestRoad(taxi.pos.x, taxi.pos.z, 30);
+    if (nr && !(this.links.has(nr.seg.na) && this.links.has(nr.seg.nb))) {
+      let best = -1, bd = Infinity;
+      for (const n of [nr.seg.na, nr.seg.nb]) {
+        const d = this.dist[n] + Math.hypot(G.x[n] - taxi.pos.x, G.z[n] - taxi.pos.z);
+        if (d < bd) { bd = d; best = n; }
+      }
+      for (let n = best, guard = 0; n >= 0 && isFinite(bd) && guard < 5000; n = this.prev[n], guard++) route.push([G.x[n], G.z[n]]);
+    }
+    route.push([T.x, T.z]);
+    this.route = route;
+  },
+
+  draw(dt) {
+    if (!this.base || !this.target) return;
+    const cv = this.cv, dpr = Math.min(2, devicePixelRatio || 1), size = cv.clientWidth;
+    if (!size) return;
+    if (cv.width !== Math.round(size * dpr)) { cv.width = cv.height = Math.round(size * dpr); this.ctx = cv.getContext('2d'); }
+    const g = this.ctx, R = size / 2;
+    this.routeT -= dt;
+    if (this.routeT <= 0) { this.updateRoute(); this.routeT = 0.25; }
+
+    // zoom : on voit plus loin quand on roule vite
+    this.viewR += (100 + Math.abs(taxi.speed) * 5 - this.viewR) * Math.min(1, dt * 2);
+    const k = R / this.viewR;                       // px écran par mètre
+    const th = taxi.heading - Math.PI, cs = Math.cos(th), sn = Math.sin(th);
+    const toScreen = (x, z) => { const dx = x - taxi.pos.x, dz = z - taxi.pos.z; return [R + (dx * cs - dz * sn) * k, R + (dx * sn + dz * cs) * k]; };
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, size, size);
+    g.save();
+    g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#1e2226'; g.fillRect(0, 0, size, size);
+    // carte de fond : centrée sur le taxi, tournée pour que l'avant soit en haut
+    g.save();
+    g.translate(R, R); g.rotate(th); g.scale(k / this.S, k / this.S);
+    g.translate(-(taxi.pos.x + city.bounds.halfE) * this.S, -(taxi.pos.z + city.bounds.halfN) * this.S);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.base, 0, 0);
+    g.restore();
+
+    // tracé GPS
+    g.lineCap = g.lineJoin = 'round';
+    g.beginPath();
+    this.route.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
+    g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
+    g.strokeStyle = this.color; g.lineWidth = 3.5; g.stroke();
+
+    // autres voitures : petits points
+    g.fillStyle = '#d6d9de'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1;
+    for (const c of traffic.cars) {
+      if (!c.mesh.visible) continue;
+      const [cx, cy] = toScreen(c.x, c.z);
+      if (Math.hypot(cx - R, cy - R) > R - 4) continue;
+      g.beginPath(); g.arc(cx, cy, 2.8, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+
+    // nord
+    const [nx, ny] = [sn, -cs];
+    g.font = `800 ${Math.round(size * 0.07)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.arc(R + nx * (R - 12), R + ny * (R - 12), size * 0.055, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.fillText('N', R + nx * (R - 12), R + ny * (R - 12) + 1);
+
+    // blip de la cible (collé au bord s'il est hors de vue)
+    let [bx, by] = toScreen(this.target.x, this.target.z);
+    const ox = bx - R, oy = by - R, od = Math.hypot(ox, oy), edge = R - 11;
+    const outside = od > edge;
+    if (outside) { bx = R + ox / od * edge; by = R + oy / od * edge; }
+    this.drawBlip(g, bx, by, outside ? 7 : 9);
+    g.restore();
+
+    // taxi : flèche blanche au centre
+    g.save(); g.translate(R, R);
+    g.beginPath(); g.moveTo(0, -9); g.lineTo(7, 7); g.lineTo(0, 3.5); g.lineTo(-7, 7); g.closePath();
+    g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 1.5; g.fill(); g.stroke();
+    g.restore();
+
+    // cadre
+    g.beginPath(); g.arc(R, R, R - 2, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(15,17,22,.9)'; g.lineWidth = 4; g.stroke();
+    g.beginPath(); g.arc(R, R, R - 4.5, 0, Math.PI * 2);
+    g.strokeStyle = this.color; g.globalAlpha = 0.6; g.lineWidth = 1.5; g.stroke(); g.globalAlpha = 1;
+  },
+
+  drawBlip(g, x, y, r) {
+    const pulse = 1 + Math.sin(performance.now() / 180) * 0.12;
+    g.beginPath(); g.arc(x, y, r * pulse, 0, Math.PI * 2);
+    g.fillStyle = this.color; g.fill();
+    g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+    g.fillStyle = '#1b1d24'; g.strokeStyle = '#1b1d24';
+    if (this.kind === 'pickup') { // petit bonhomme : le client
+      g.beginPath(); g.arc(x, y - r * 0.32, r * 0.24, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(x, y + r * 0.45, r * 0.42, Math.PI, 0); g.fill();
+    } else {                      // drapeau : la destination
+      g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(x - r * 0.35, y + r * 0.55); g.lineTo(x - r * 0.35, y - r * 0.55); g.stroke();
+      g.beginPath(); g.moveTo(x - r * 0.35, y - r * 0.55); g.lineTo(x + r * 0.5, y - r * 0.3); g.lineTo(x - r * 0.35, y - r * 0.02); g.closePath(); g.fill();
+    }
+  },
+};
+
 function startGame() {
   // départ : le point de prise en charge le plus proche du centre-ville
   const s = city.spawnPoints.reduce((best, p) => Math.hypot(p.zone.x, p.zone.z) < Math.hypot(best.zone.x, best.zone.z) ? p : best);
@@ -1327,6 +1509,8 @@ function startGame() {
   taxi.root.rotation.set(0, taxi.heading, 0);
   game.money = 0; game.rides = 0; game.shake = 0;
   scene.fog.near = 250; scene.fog.far = 1100;
+  peds.spawn(taxi.pos.x, taxi.pos.z);
+  traffic.spawn();
   newRide();
   snapCamera();
   game.state = 'play';
@@ -1382,6 +1566,843 @@ addEventListener('keydown', e => {
 });
 
 /* ============================================================
+   Piétons (NPCS_AITBAHA.md §3–4)
+   ============================================================ */
+// walkMode : 'direct' = rotations du clip de npc01 copiées telles quelles ;
+//            'world'  = retarget en espace monde (squelette aux axes locaux différents, cas de npc02).
+// Les deux gardent les rotations de tous les os + la seule translation verticale des hanches (à l'échelle du
+// personnage) ; toutes les autres translations et les échelles du clip sont supprimées. Calculé une fois au chargement.
+// fallback : modèle qui reprend les instances si celui-ci ne se charge pas.
+// count : nombre d'instances (30 au total) ; hail : amplitude du signe de la main (robes : bras soudés au tissu)
+const NPC_MODELS = [
+  { id: 'npc01', h: 1.70, walkMode: 'direct', count: 6, elderly: true, hail: 0.8, names: ['Lahcen', 'Brahim', 'Hmad', 'Mbarek', 'Lhoussaine', 'Ahmed'] },
+  { id: 'npc02', h: 1.60, walkMode: 'world',  count: 3, elderly: true, hail: 0.8, names: ['Fadma', 'Itto', 'Tuda', 'Zahra', 'Kalthoum', 'Mamma'], fallback: 'npc03' },
+  { id: 'npc03', h: 1.65, walkMode: 'direct', count: 6, hail: 0.8, names: ['Aicha', 'Malika', 'Khadija', 'Naima', 'Rachida', 'Fatima'] },
+  { id: 'npc04', h: 1.75, walkMode: 'direct', count: 6, names: ['Mohamed', 'Hassan', 'Abdellah', 'Omar', 'Said', 'Mustapha'] },
+  { id: 'npc05', h: 1.65, walkMode: 'direct', count: 3, names: ['Salma', 'Nora', 'Imane', 'Siham', 'Hajar', 'Meryem'] },
+  { id: 'npc06', h: 1.65, walkMode: 'direct', count: 6, names: ['Youssef', 'Ayoub', 'Amine', 'Hamza', 'Ilyas', 'Anas'] },
+];
+const PED = {
+  SIDE_OFF: [1.2, 0.9, 0.6],  // décalage du trottoir au-delà du bord de chaussée (repli si un mur est trop près)
+  CROSS_P: 0.2, TURN: Math.PI, R: 0.45, CLIP_SPEED: 1.25,
+  // densité : tout le monde reste à moins de 220 m du taxi (réapparition à 90–200 m, derrière la caméra)
+  SPAWN_R: 200, SPAWN_GAP: 15, KEEP_R: 220, TELE_MIN: 90, TELE_MAX: 200, HIDE_R: 240, ANIM_FULL: 80, ANIM_SLOW: 200,
+  PENALTY: 5,
+};
+const npcModels = {};   // id -> { cfg, base, clip, proc, unit, box }
+
+const boneRest = root => { const m = {}; root.traverse(o => { if (o.isBone) m[o.name] = { q: o.quaternion.clone(), p: o.position.clone() }; }); return m; };
+
+// clip « direct » : rotations copiées ; hanches : X/Z de repos de la cible, Y = balancement de npc01 à l'échelle
+function walkClipDirect(src, srcRest, dstRest) {
+  const tracks = [];
+  for (const t of src.tracks) {
+    const dot = t.name.lastIndexOf('.'), bone = t.name.slice(0, dot), prop = t.name.slice(dot + 1);
+    if (!dstRest[bone] || !srcRest[bone]) continue;
+    if (prop === 'quaternion') tracks.push(new THREE.QuaternionKeyframeTrack(t.name, t.times.slice(), t.values.slice()));
+    else if (prop === 'position' && bone === 'Hips') {
+      const s = srcRest.Hips.p, d = dstRest.Hips.p, k = d.y / s.y, v = t.values.slice();
+      for (let i = 0; i < v.length; i += 3) { v[i] = d.x; v[i + 1] = d.y + (v[i + 1] - s.y) * k; v[i + 2] = d.z; }
+      tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times.slice(), v));
+    }
+  }
+  return new THREE.AnimationClip('walk_direct', src.duration, tracks);
+}
+
+// clip « world » : W_cible(t) = W_npc01(t) · W_npc01_repos⁻¹ · W_cible_repos, puis local = W_parent(t)⁻¹ · W_cible(t)
+function walkClipWorld(srcBase, clip, srcRest, dstBase, dstRest) {
+  const byName = root => { const m = {}; root.traverse(o => { if (o.isBone) m[o.name] = o; }); return m; };
+  const src = SkeletonUtils.clone(srcBase);
+  src.updateMatrixWorld(true); dstBase.updateMatrixWorld(true);
+  const sb = byName(src), db = byName(dstBase);
+  const wq = o => o.getWorldQuaternion(new THREE.Quaternion());
+  const restSW = {}, restDW = {};
+  for (const n in sb) restSW[n] = wq(sb[n]).invert();
+  for (const n in db) restDW[n] = wq(db[n]);
+  const order = []; dstBase.traverse(o => { if (o.isBone) order.push(o.name); }); // parents d'abord
+  const rootW = wq(db.Hips.parent);
+  const mixer = new THREE.AnimationMixer(src);
+  mixer.clipAction(clip).play();
+  const times = clip.tracks.find(t => t.name === 'Hips.quaternion').times;
+  const out = Object.fromEntries(order.map(n => [n, new Float32Array(times.length * 4)]));
+  const W = Object.fromEntries(order.map(n => [n, new THREE.Quaternion()]));
+  const l = new THREE.Quaternion(), pinv = new THREE.Quaternion();
+  times.forEach((t, k) => {
+    mixer.setTime(Math.min(t, clip.duration - 1e-4));
+    src.updateMatrixWorld(true);
+    for (const n of order) {
+      const p = db[n].parent, parentW = p && p.isBone ? W[p.name] : rootW;
+      if (sb[n]) W[n].copy(wq(sb[n])).multiply(restSW[n]).multiply(restDW[n]);
+      else W[n].copy(parentW).multiply(db[n].quaternion);
+      l.copy(pinv.copy(parentW).invert()).multiply(W[n]).toArray(out[n], k * 4);
+    }
+  });
+  const tracks = order.map(n => new THREE.QuaternionKeyframeTrack(`${n}.quaternion`, times.slice(), out[n]));
+  const hips = walkClipDirect(clip, srcRest, dstRest).tracks.find(t => t.name === 'Hips.position');
+  if (hips) tracks.push(hips);
+  return new THREE.AnimationClip('walk_world', clip.duration, tracks);
+}
+
+// chargement des 6 GLB (servis en http : en file://, pas de piétons, le jeu tourne sans)
+async function loadNpcModels() {
+  const loader = new GLTFLoader();
+  const res = await Promise.all(NPC_MODELS.map(c => loader.loadAsync(`assets/models/${c.id}.glb`)
+    .catch(e => { console.warn(`[pnj] ${c.id} indisponible`, e); return null; })));
+  const walk = res[0] && (res[0].animations.find(a => /walk/i.test(a.name)) || res[0].animations[0]);
+  if (!walk) { console.warn('[pnj] clip de marche de npc01 introuvable : pas de piétons'); return false; }
+  const srcRest = boneRest(res[0].scene);
+  NPC_MODELS.forEach((cfg, i) => {
+    const g = res[i];
+    if (!g) return;
+    const base = g.scene;
+    base.traverse(o => { if (o.isMesh) { o.material.metalness = 0; o.material.roughness = 0.85; o.castShadow = true; } });
+    base.updateMatrixWorld(true);       // la boîte « précise » d'un maillage skinné a besoin des os placés
+    const box = new THREE.Box3().setFromObject(base, true), size = box.getSize(new THREE.Vector3());
+    const rest = boneRest(base);
+    const clip = cfg.walkMode === 'world' ? walkClipWorld(res[0].scene, walk, srcRest, base, rest) : walkClipDirect(walk, srcRest, rest);
+    // calque procédural (repos) : quaternion du parent de l'os en espace modèle, pour tourner autour des axes du corps
+    const proc = {};
+    for (const name of ['Hips', 'Spine', 'Head', 'RightArm', 'RightForeArm']) {
+      const b = base.getObjectByName(name);
+      if (!b) continue;
+      const P = b.parent.getWorldQuaternion(new THREE.Quaternion());
+      proc[name] = { P, Pinv: P.clone().invert() };
+    }
+    npcModels[cfg.id] = { cfg, base, clip, proc, unit: cfg.h / size.y, box };
+  });
+  console.info(`[pnj] modèles : ${Object.keys(npcModels).join(', ')} (marche : ${NPC_MODELS.filter(c => npcModels[c.id]).map(c => c.id + '=' + c.walkMode).join(', ')})`);
+  return Object.keys(npcModels).length > 0;
+}
+
+/* ---- graphe piéton : deux trottoirs par rue du centre, coupés aux carrefours, reliés par des passages ---- */
+function segCross(ax, az, bx, bz, cx, cz, dx, dz) {
+  const d = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
+  if (Math.abs(d) < 1e-9) return false;
+  const t = ((cx - ax) * (dz - cz) - (cz - az) * (dx - cx)) / d, u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / d;
+  return t > 0 && t < 1 && u > 0 && u < 1;
+}
+function buildPedGraph(data, city) {
+  const key = (x, z) => Math.round(x * 10) + ',' + Math.round(z * 10);
+  const junc = new Map();   // sommet de route -> degré, demi-largeur max, nœuds de trottoir qui y arrivent
+  for (const rd of data.roads) rd._pts.forEach(([x, z], i) => {
+    const k = key(x, z);
+    let j = junc.get(k);
+    if (!j) junc.set(k, j = { n: 0, hw: 0, x, z, ends: [], dirs: [] });
+    j.n += (i === 0 || i === rd._pts.length - 1) ? 1 : 2;
+    j.hw = Math.max(j.hw, rd.w / 2);
+  });
+  const nodes = [], edges = [];
+  const free = (x, z) => !city.nearCollider(x, z, 0.35);
+  const addNode = (x, z) => (nodes.push({ x, z, edges: [] }), nodes.length - 1);
+  const addEdge = (a, b, x, z, y, crossing) => {
+    const cum = [0];
+    for (let i = 1; i < x.length; i++) cum.push(cum[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]));
+    edges.push({ a, b, x, z, y, cum, len: cum[cum.length - 1], crossing });
+    nodes[a].edges.push(edges.length - 1); nodes[b].edges.push(edges.length - 1);
+  };
+  let piece = 0;
+  for (const rd of data.roads) {
+    if (!rd.in_town || rd.bridge) continue;
+    const P = rd._pts, cuts = [0];
+    for (let i = 1; i < P.length - 1; i++) if (junc.get(key(...P[i])).n >= 3) cuts.push(i);
+    cuts.push(P.length - 1);
+    for (let c = 0; c < cuts.length - 1; c++, piece++) {
+      const J0 = junc.get(key(...P[cuts[c]])), J1 = junc.get(key(...P[cuts[c + 1]]));
+      const cx = [], cz = [], cs = [0];  // axe de la rue, échantillonné tous les <= 2 m
+      for (let i = cuts[c]; i < cuts[c + 1]; i++) {
+        const [ax, az] = P[i], [bx, bz] = P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+        for (let k = 0; k < n; k++) { cx.push(ax + (bx - ax) * k / n); cz.push(az + (bz - az) * k / n); }
+      }
+      cx.push(P[cuts[c + 1]][0]); cz.push(P[cuts[c + 1]][1]);
+      for (let i = 1; i < cx.length; i++) cs.push(cs[i - 1] + Math.hypot(cx[i] - cx[i - 1], cz[i] - cz[i - 1]));
+      const L = cs[cs.length - 1];
+      const t0 = J0.n >= 3 ? J0.hw + 1.5 : 0, t1 = J1.n >= 3 ? J1.hw + 1.5 : 0;  // on s'arrête avant le carrefour
+      if (L - t0 - t1 < 1.5) continue;
+      const at = s => {           // point de l'axe à l'abscisse s + tangente
+        let i = 0; while (i < cs.length - 2 && cs[i + 1] < s) i++;
+        const l = cs[i + 1] - cs[i] || 1, t = (s - cs[i]) / l;
+        return [cx[i] + (cx[i + 1] - cx[i]) * t, cz[i] + (cz[i + 1] - cz[i]) * t];
+      };
+      const S = [t0, ...cs.filter(s => s > t0 + 0.3 && s < L - t1 - 0.3), L - t1];
+      const d0 = at(Math.min(L, t0 + 4)), d1 = at(Math.max(0, L - t1 - 4));
+      J0.dirs.push([d0[0] - J0.x, d0[1] - J0.z]); J1.dirs.push([d1[0] - J1.x, d1[1] - J1.z]);
+      for (const side of [1, -1]) {
+        const xs = [], zs = [], ys = [];
+        let ok = true;
+        for (const s of S) {
+          const [x, z] = at(s), [xa, za] = at(Math.max(0, s - 1)), [xb, zb] = at(Math.min(L, s + 1));
+          const tl = Math.hypot(xb - xa, zb - za) || 1, nx = -(zb - za) / tl * side, nz = (xb - xa) / tl * side;
+          const off = PED.SIDE_OFF.find(d => free(x + nx * (rd.w / 2 + d), z + nz * (rd.w / 2 + d)));
+          if (off === undefined) { ok = false; break; }
+          const px = x + nx * (rd.w / 2 + off), pz = z + nz * (rd.w / 2 + off);
+          xs.push(px); zs.push(pz);
+          ys.push(city.sidewalkAt(px, pz) ? 0.15 : 0);   // dessus du trottoir s'il a vraiment été posé ici
+        }
+        if (!ok) continue;
+        const a = addNode(xs[0], zs[0]), b = addNode(xs[xs.length - 1], zs[zs.length - 1]);
+        addEdge(a, b, xs, zs, ys, false);
+        J0.ends.push({ id: a, piece }); J1.ends.push({ id: b, piece });
+      }
+    }
+  }
+  // à chaque carrefour : les bouts de trottoir triés par angle, reliés à leurs voisins.
+  // Deux voisins de la même rue, ou dont le segment coupe l'axe d'une rue = passage piéton (traversée).
+  for (const J of junc.values()) {
+    if (J.ends.length < 2) continue;
+    const ring = J.ends.map(q => ({ ...q, ang: Math.atan2(nodes[q.id].z - J.z, nodes[q.id].x - J.x) })).sort((p, q) => p.ang - q.ang);
+    const pairs = ring.length === 2 ? [[ring[0], ring[1]]] : ring.map((q, i) => [q, ring[(i + 1) % ring.length]]);
+    for (const [p, q] of pairs) {
+      const A = nodes[p.id], B = nodes[q.id];
+      if (Math.hypot(B.x - A.x, B.z - A.z) > 30) continue;
+      let ok = true;
+      for (let k = 1; k < 6 && ok; k++) ok = free(A.x + (B.x - A.x) * k / 6, A.z + (B.z - A.z) * k / 6);
+      if (!ok) continue;
+      const crossing = p.piece === q.piece || J.dirs.some(([dx, dz]) => segCross(A.x, A.z, B.x, B.z, J.x, J.z, J.x + dx, J.z + dz));
+      addEdge(p.id, q.id, [A.x, B.x], [A.z, B.z], [0, 0], crossing);
+    }
+  }
+  // tirage au sort d'un point : trottoirs seulement, au prorata de la longueur
+  const walk = [], cum = [];
+  let total = 0;
+  edges.forEach((e, i) => { if (!e.crossing && e.len > 1) { walk.push(i); total += e.len; cum.push(total); } });
+  const km = edges.reduce((s, e) => s + (e.crossing ? 0 : e.len), 0) / 1000;
+  console.info(`[pnj] graphe piéton : ${nodes.length} nœuds, ${edges.length} arêtes (${edges.filter(e => e.crossing).length} traversées), ${km.toFixed(1)} km de trottoir`);
+  return { nodes, edges, walk, cum, total };
+}
+
+/* ---- les 10 piétons ---- */
+const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
+const _frustum = new THREE.Frustum(), _door = { x: 0, z: 0 };
+const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1);
+const wrapAng = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+const peds = {
+  list: [], graph: null, frame: 0,
+
+  init(data) {
+    this.graph = buildPedGraph(data, city);
+    if (!this.graph.walk.length) { console.warn('[pnj] aucun trottoir : pas de piétons'); return; }
+    // répartition des instances (un modèle absent passe ses instances à son remplaçant)
+    const counts = {};
+    for (const c of NPC_MODELS) {
+      const id = npcModels[c.id] ? c.id : (c.fallback && npcModels[c.fallback] ? c.fallback : Object.keys(npcModels)[0]);
+      counts[id] = (counts[id] || 0) + c.count;
+    }
+    let idx = 0;
+    for (const id in counts) for (let k = 0; k < counts[id]; k++) this.list.push(this.make(npcModels[id], idx++, k));
+  },
+
+  make(model, idx, k) {
+    const rnd = mulberry32(hashStr('pnj' + idx));          // variations déterministes par instance
+    const inst = SkeletonUtils.clone(model.base);
+    const tint = new THREE.Color().setHSL(0.08 + (rnd() * 10 - 5) / 360, 1, 0.5)
+      .lerp(new THREE.Color(1, 1, 1), 1 - rnd() * 0.1).multiplyScalar(0.92 + rnd() * 0.13);
+    inst.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone(); o.material.color.copy(tint);
+      o.castShadow = true; o.frustumCulled = true;
+    });
+    const s = model.unit * (0.96 + rnd() * 0.08), b = model.box;
+    inst.scale.setScalar(s);
+    inst.position.set(-(b.min.x + b.max.x) / 2 * s, -b.min.y * s, -(b.min.z + b.max.z) / 2 * s);
+    const holder = new THREE.Group();
+    holder.rotation.order = 'YXZ';
+    holder.add(inst); holder.visible = false;
+    scene.add(holder);
+    const mixer = new THREE.AnimationMixer(inst);
+    const action = mixer.clipAction(model.clip);
+    action.play(); action.time = rnd() * model.clip.duration;  // déphasage
+    const bones = {};
+    inst.traverse(o => { if (o.isBone && model.proc[o.name]) bones[o.name] = { bone: o, base: o.quaternion.clone(), ...model.proc[o.name] }; });
+    const cfg = model.cfg;
+    return {
+      idx, model, name: cfg.names[k % cfg.names.length], holder, mixer, action, bones, rnd,
+      speed: cfg.elderly ? 0.8 + rnd() * 0.2 : 1.1 + rnd() * 0.3,
+      e: 0, u: 0, dir: 1, i: 0, bx: 0, bz: 0, yo: 0, dirx: 0, dirz: 1, x: 0, z: 0, heading: 0,
+      state: 'walk', pauseIn: 0, idleT: 0, w: 1, look: 0, role: null, hail: 0, hurry: false, tx: 0, tz: 0, fx: 0, fz: 0,
+      ox: 0, oz: 0, tox: 0, toz: 0, dodge: 0, stumble: 0, hitCD: 0, acc: 0,
+    };
+  },
+
+  pointAt(e, u, out) {
+    let i = 0; while (i < e.x.length - 2 && e.cum[i + 1] < u) i++;
+    const l = e.cum[i + 1] - e.cum[i], t = l > 1e-6 ? (u - e.cum[i]) / l : 0;
+    out.x = e.x[i] + (e.x[i + 1] - e.x[i]) * t; out.z = e.z[i] + (e.z[i + 1] - e.z[i]) * t;
+    return out;
+  },
+  randomPoint(rnd, test) {
+    const G = this.graph, pt = { x: 0, z: 0 };
+    for (let k = 0; k < 300; k++) {
+      const r = rnd() * G.total;
+      let lo = 0, hi = G.cum.length - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (G.cum[m] < r) lo = m + 1; else hi = m; }
+      const e = G.walk[lo], u = rnd() * G.edges[e].len;
+      this.pointAt(G.edges[e], u, pt);
+      if (test(pt.x, pt.z)) return { e, u };
+    }
+    return null;
+  },
+  place(p, e, u) {
+    p.e = e; p.u = u; p.dir = p.rnd() < 0.5 ? 1 : -1; p.i = 0;
+    p.ox = p.oz = p.tox = p.toz = p.dodge = p.stumble = p.hitCD = 0;
+    this.advance(p, 0);
+    p.heading = Math.atan2(p.dirx, p.dirz);
+    p.x = p.bx; p.z = p.bz;
+  },
+  onScreen(x, z) {
+    _v.set(x, city.heightAt(x, z) + 1, z);
+    return _frustum.containsPoint(_v);
+  },
+
+  // début de partie : les piétons à >= 15 m les uns des autres, à moins de 200 m du taxi
+  spawn(x0, z0) {
+    if (!this.list.length) return;
+    const placed = [];
+    for (const p of this.list) {
+      const near = (x, z) => Math.hypot(x - x0, z - z0) < PED.SPAWN_R;
+      const pt = this.randomPoint(p.rnd, (x, z) => near(x, z) && placed.every(([qx, qz]) => Math.hypot(qx - x, qz - z) >= PED.SPAWN_GAP))
+        || this.randomPoint(p.rnd, near) || this.randomPoint(p.rnd, () => true);
+      this.place(p, pt.e, pt.u);
+      placed.push([p.bx, p.bz]);
+      p.state = 'walk'; p.pauseIn = 5 + p.rnd() * 40; p.w = 1; p.look = 0;
+      p.role = null; p.hail = 0; p.hurry = false;
+      p.holder.visible = true;
+    }
+  },
+  // trop loin et hors champ : réapparaît à 90–200 m, derrière la caméra
+  teleport(p) {
+    const fx = Math.sin(taxi.heading), fz = Math.cos(taxi.heading);
+    const pt = this.randomPoint(p.rnd, (x, z) => {
+      const dx = x - taxi.pos.x, dz = z - taxi.pos.z, d = Math.hypot(dx, dz);
+      return d > PED.TELE_MIN && d < PED.TELE_MAX && dx * fx + dz * fz < 0 && !this.onScreen(x, z);
+    });
+    if (pt) this.place(p, pt.e, pt.u);
+  },
+
+  /* ---- clients (§5) : un piéton rejoint le trottoir, fait signe, monte, descend et repart ---- */
+  lineClear(ax, az, bx, bz) {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az));
+    for (let k = 1; k < n; k++) if (city.nearCollider(ax + (bx - ax) * k / n, az + (bz - az) * k / n, 0.3)) return false;
+    return true;
+  },
+  nearestOnGraph(x, z) {
+    const G = this.graph;
+    let best = null, bd = Infinity;
+    for (const ei of G.walk) {
+      const e = G.edges[ei];
+      for (let i = 0; i < e.x.length - 1; i++) {
+        const ax = e.x[i], az = e.z[i], sx = e.x[i + 1] - ax, sz = e.z[i + 1] - az, l2 = sx * sx + sz * sz;
+        const t = l2 ? clamp(((x - ax) * sx + (z - az) * sz) / l2, 0, 1) : 0, px = ax + sx * t, pz = az + sz * t;
+        const d = Math.hypot(px - x, pz - z);
+        if (d < bd) { bd = d; best = { e: ei, u: e.cum[i] + t * Math.sqrt(l2), x: px, z: pz }; }
+      }
+    }
+    return best;
+  },
+  // porte arrière droite du taxi (côté gauche si un mur bloque)
+  door(out) {
+    const fx = Math.sin(taxi.heading), fz = Math.cos(taxi.heading);
+    for (const s of [1, -1]) {
+      out.x = taxi.pos.x - fz * s * (taxi.halfW + 0.6) - fx * taxi.halfL * 0.3;
+      out.z = taxi.pos.z + fx * s * (taxi.halfW + 0.6) - fz * taxi.halfL * 0.3;
+      if (!city.nearCollider(out.x, out.z, 0.35)) break;
+    }
+    return out;
+  },
+  // le client : le piéton libre le plus proche qui peut rejoindre le point de prise en charge à temps (ligne droite
+  // dégagée) ; sinon un piéton hors champ réapparaît, hors champ, assez près pour arriver avant le taxi
+  assignClient(spot, toA) {
+    const free = this.list.filter(p => !p.role);
+    if (!free.length) return null;
+    const c = spot.client, R = clamp(1.6 * (toA || 100) / 11, 12, 60);  // ~ distance marchée pendant le trajet du taxi
+    let best = null, bd = R;
+    for (const p of free) {
+      const d = Math.hypot(p.x - c.x, p.z - c.z);
+      if (d < bd && this.lineClear(p.x, p.z, c.x, c.z)) { bd = d; best = p; }
+    }
+    if (!best) {
+      const far = q => Math.hypot(q.x - taxi.pos.x, q.z - taxi.pos.z);
+      best = free.filter(q => !this.onScreen(q.x, q.z)).sort((a, b) => far(b) - far(a))[0] || free[0];
+      const G = this.graph, cand = [];
+      for (const ei of G.walk) {
+        const e = G.edges[ei];
+        for (let i = 0; i < e.x.length; i++) {
+          const d = Math.hypot(e.x[i] - c.x, e.z[i] - c.z);
+          if (d >= R * 0.5 && d <= R) cand.push([ei, e.cum[i], e.x[i], e.z[i]]);
+        }
+      }
+      shuffle(cand);
+      const ok = cand.find(([, , x, z]) => !this.onScreen(x, z) && this.lineClear(x, z, c.x, c.z))
+        || cand.find(([, , x, z]) => this.lineClear(x, z, c.x, c.z));
+      if (ok) this.place(best, ok[0], ok[1]);
+      else {
+        // pas de trottoir dégagé autour : il arrive le long du même bord de rue (5–14 m en amont ou en aval),
+        // hors champ si possible ; en dernier recours il est déjà au bord du trottoir
+        const ux = Math.sin(spot.heading), uz = Math.cos(spot.heading), along = [];
+        for (const dd of [8, -8, 12, -12, 5, -5, 14, -14]) {
+          const x = c.x + ux * dd, z = c.z + uz * dd;
+          if (!city.nearCollider(x, z, 0.4) && this.lineClear(x, z, c.x, c.z)) along.push([x, z]);
+        }
+        const pick = along.find(([x, z]) => !this.onScreen(x, z)) || along[0] || [c.x, c.z];
+        best.x = pick[0]; best.z = pick[1];
+      }
+    }
+    Object.assign(best, { role: 'toPickup', tx: c.x, tz: c.z, fx: spot.zone.x, fz: spot.zone.z, hurry: false, hail: 0,
+      state: 'walk', ox: 0, oz: 0, tox: 0, toz: 0, dodge: 0 });
+    return best;
+  },
+  board(p) { p.role = 'boarding'; p.boardT = 1.2; },
+  // dépose : réapparaît à la porte, fait 10 m vers la destination (ou le long de la rue), puis redevient piéton
+  release(p, place) {
+    const D = this.door({ x: 0, z: 0 }), fx = Math.sin(taxi.heading), fz = Math.cos(taxi.heading);
+    p.x = D.x; p.z = D.z;
+    const dirs = [];
+    if (place && place.x !== undefined) { const l = Math.hypot(place.x - D.x, place.z - D.z) || 1; dirs.push([(place.x - D.x) / l, (place.z - D.z) / l]); }
+    dirs.push([fx, fz], [-fx, -fz]);
+    p.tx = D.x; p.tz = D.z;
+    found: for (const len of [10, 6, 3]) for (const [ux, uz] of dirs)
+      if (this.lineClear(D.x, D.z, D.x + ux * len, D.z + uz * len)) { p.tx = D.x + ux * len; p.tz = D.z + uz * len; break found; }
+    p.heading = Math.atan2(p.tx - p.x, p.tz - p.z);
+    p.role = 'leaving'; p.hail = 0; p.w = 1;
+    p.holder.visible = true;
+  },
+  rejoin(p, g) {
+    p.role = null;
+    if (g) { p.e = g.e; p.u = g.u; p.i = 0; p.dir = p.rnd() < 0.5 ? 1 : -1; this.advance(p, 0); }
+    else { p.bx = p.x; p.bz = p.z; }
+    p.ox = p.oz = p.tox = p.toz = 0;
+    p.x = p.bx; p.z = p.bz;
+    p.state = 'walk'; p.pauseIn = 20 + p.rnd() * 40;
+  },
+  turnTo(p, want, dt) { p.heading += clamp(wrapAng(want - p.heading), -PED.TURN * dt, PED.TURN * dt); },
+  stepTo(p, tx, tz, step, dt) {
+    const dx = tx - p.x, dz = tz - p.z, L = Math.hypot(dx, dz);
+    if (L > 1e-4) { const s = Math.min(step, L); p.x += dx / L * s; p.z += dz / L * s; this.turnTo(p, Math.atan2(dx, dz), dt); }
+    return Math.max(0, L - step);
+  },
+  clientStep(p, dt, d) {
+    let hail = 0;
+    if (p.role === 'toPickup' || p.role === 'leaving' || p.role === 'joining') {
+      p.w += (1 - p.w) * Math.min(1, dt / 0.3);
+      // pas pressé (×1,25), et franchement pressé (×2) si le taxi attend déjà dans la zone
+      if (this.stepTo(p, p.tx, p.tz, p.speed * (p.hurry ? 2 : 1.25) * dt, dt) < 0.05) {
+        if (p.role === 'toPickup') { p.role = 'waiting'; p.hurry = false; }
+        else if (p.role === 'leaving') {
+          const g = this.nearestOnGraph(p.x, p.z);
+          if (g && Math.hypot(g.x - p.x, g.z - p.z) > 0.3 && this.lineClear(p.x, p.z, g.x, g.z)) { p.role = 'joining'; p.join = g; p.tx = g.x; p.tz = g.z; }
+          else this.rejoin(p, g);
+        } else this.rejoin(p, p.join);
+      }
+    } else if (p.role === 'waiting') {
+      p.w += (0 - p.w) * Math.min(1, dt / 0.3);
+      this.turnTo(p, Math.atan2(p.fx - p.x, p.fz - p.z), dt);   // face à la chaussée
+      hail = d < 40 ? 1 : 0;                                     // signe de la main quand le taxi approche
+    } else if (p.role === 'boarding') {
+      const D = this.door(_door);
+      p.w += (1 - p.w) * Math.min(1, dt / 0.2);
+      if ((p.boardT -= dt) <= 0 || this.stepTo(p, D.x, D.z, 2.5 * dt, dt) < 0.3) { p.role = 'inTaxi'; p.holder.visible = false; }
+    } else if (p.role === 'inTaxi') { p.x = taxi.pos.x; p.z = taxi.pos.z; }
+    p.hail += clamp(hail - p.hail, -dt / 0.4, dt / 0.4);
+    p.yo = city.sidewalkAt(p.x, p.z) ? 0.15 : 0;
+  },
+
+  // au bout d'une arête : une autre au hasard (jamais celle d'où l'on vient, sauf impasse), traversée 1 fois sur 5
+  pickNext(p, node, from) {
+    const G = this.graph, opts = G.nodes[node].edges;
+    let nc = 0, nx = 0;
+    for (const id of opts) if (id !== from) { if (G.edges[id].crossing) nx++; else nc++; }
+    if (!nc && !nx) return from;
+    const cross = nx > 0 && (nc === 0 || p.rnd() < PED.CROSS_P);
+    let k = Math.floor(p.rnd() * (cross ? nx : nc));
+    for (const id of opts) if (id !== from && G.edges[id].crossing === cross && k-- === 0) return id;
+    return from;
+  },
+  advance(p, dist) {
+    const G = this.graph;
+    let e = G.edges[p.e];
+    p.u += dist * p.dir;
+    for (let guard = 0; (p.u > e.len || p.u < 0) && guard < 8; guard++) {
+      const end = p.u > e.len, over = end ? p.u - e.len : -p.u, node = end ? e.b : e.a;
+      p.e = this.pickNext(p, node, p.e); e = G.edges[p.e];
+      if (e.a === node) { p.dir = 1; p.u = over; p.i = 0; } else { p.dir = -1; p.u = e.len - over; p.i = e.x.length - 2; }
+    }
+    p.u = clamp(p.u, 0, e.len);
+    let i = clamp(p.i, 0, e.x.length - 2);
+    while (i < e.x.length - 2 && e.cum[i + 1] < p.u) i++;
+    while (i > 0 && e.cum[i] > p.u) i--;
+    p.i = i;
+    const l = e.cum[i + 1] - e.cum[i], t = l > 1e-6 ? (p.u - e.cum[i]) / l : 0;
+    p.bx = e.x[i] + (e.x[i + 1] - e.x[i]) * t; p.bz = e.z[i] + (e.z[i + 1] - e.z[i]) * t;
+    p.yo = e.y[i] + (e.y[i + 1] - e.y[i]) * t;
+    if (l > 1e-6) { p.dirx = (e.x[i + 1] - e.x[i]) / l * p.dir; p.dirz = (e.z[i + 1] - e.z[i]) / l * p.dir; }
+  },
+
+  // rotation d'un os autour d'un axe du corps (espace modèle), quels que soient ses axes locaux
+  addRot(b, axis, ang) {
+    if (!b || Math.abs(ang) < 1e-5) return;
+    _q.setFromAxisAngle(axis, ang);
+    _q2.copy(b.Pinv).multiply(_q).multiply(b.P);
+    b.bone.quaternion.premultiply(_q2);
+  },
+  animate(p, dt, d) {
+    const B = p.bones;
+    for (const k in B) B[k].bone.quaternion.copy(B[k].base);   // retire le calque procédural de l'image précédente
+    p.action.setEffectiveWeight(p.w);                          // poids 0 = pose de repos (fondu 0,3 s)
+    p.action.timeScale = p.speed / PED.CLIP_SPEED * (p.dodge > 0 ? 0.4 : 1);
+    p.mixer.update(dt);
+    for (const k in B) B[k].base.copy(B[k].bone.quaternion);
+    // à l'arrêt : respiration, transfert de poids, tête tournée vers le taxi (< 25 m)
+    const idle = 1 - p.w, t = performance.now() / 1000 + p.idx * 1.7;
+    let look = 0;
+    if (idle > 0.5 && d < 25) look = clamp(wrapAng(Math.atan2(taxi.pos.x - p.x, taxi.pos.z - p.z) - p.heading), -0.7, 0.7);
+    p.look += (look - p.look) * Math.min(1, dt * 4);
+    if (idle > 0.01) {
+      this.addRot(B.Spine, AX, idle * 0.026 * Math.sin(t * Math.PI * 0.5));   // ±1,5° à 0,25 Hz
+      this.addRot(B.Hips, AZ, idle * 0.017 * Math.sin(t * Math.PI * 0.2));    // ±1° à 0,1 Hz
+    }
+    this.addRot(B.Head, AY, p.look);
+    // signe de la main (§3.3) : bras droit levé ~110° sur le côté, avant-bras +20°, salut ±8° à 2 Hz
+    if (p.hail > 0.001) {
+      const e = p.hail * p.hail * (3 - 2 * p.hail) * (p.model.cfg.hail || 1);   // entrée/sortie adoucies
+      this.addRot(B.RightArm, AZ, -1.92 * e);
+      this.addRot(B.RightForeArm, AZ, -(0.35 + 0.14 * Math.sin(t * Math.PI * 4)) * e);
+    }
+  },
+
+  update(dt) {
+    if (!this.list.length) return;
+    this.frame++;
+    _frustum.setFromProjectionMatrix(_m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const fx = Math.sin(taxi.heading), fz = Math.cos(taxi.heading), rx = fz, rz = -fx, ts = taxi.speed;
+    for (const p of this.list) {
+      let dx = p.x - taxi.pos.x, dz = p.z - taxi.pos.z, d = Math.hypot(dx, dz);
+      if (p.role) { this.clientStep(p, dt, d); this.render(p, dt, d); continue; }
+      if (d > PED.KEEP_R && !this.onScreen(p.x, p.z)) {
+        this.teleport(p);
+        dx = p.x - taxi.pos.x; dz = p.z - taxi.pos.z; d = Math.hypot(dx, dz);
+      }
+
+      // pauses (vitrine) toutes les 20–60 s, 3–6 s
+      if (p.state === 'walk') { if ((p.pauseIn -= dt) <= 0) { p.state = 'idle'; p.idleT = 3 + p.rnd() * 3; } }
+      else if ((p.idleT -= dt) <= 0) { p.state = 'walk'; p.pauseIn = 20 + p.rnd() * 40; }
+
+      // esquive : le taxi arrive (< 6 m, > 3 m/s, vers le piéton) -> pas de côté en 0,4 s, d'au moins 1,5 m
+      // et assez pour sortir du gabarit du taxi (1,5 m ne suffit pas si le taxi arrive pile dans l'axe)
+      let lf = dx * fx + dz * fz, lr = dx * rx + dz * rz;
+      const threat = d < 6 && Math.abs(ts) > 3 && (ts > 0 ? lf > 0 : lf < 0) && Math.abs(lr) < taxi.halfW + 1.5;
+      if (threat && p.dodge <= 0) {
+        const s0 = lr >= 0 ? 1 : -1, clear = taxi.halfW + PED.R + 0.3;
+        p.tox = p.toz = 0;
+        for (const s of [s0, -s0]) {
+          const amt = Math.max(1.5, clear - s * lr), tx = rx * s * amt, tz = rz * s * amt;
+          if (!city.nearCollider(p.bx + tx, p.bz + tz, 0.4)) { p.tox = tx; p.toz = tz; break; }
+        }
+        p.dodge = 1;
+      }
+      if (p.dodge > 0) { p.dodge -= dt; if (threat) p.dodge = Math.max(p.dodge, 0.5); if (p.dodge <= 0) p.tox = p.toz = 0; }
+      const k = 1 - Math.exp(-dt / (p.dodge > 0 ? 0.1 : 0.5));
+      p.ox += (p.tox - p.ox) * k; p.oz += (p.toz - p.oz) * k;
+
+      // marche le long du trottoir
+      p.w += ((p.state === 'walk' ? 1 : 0) - p.w) * Math.min(1, dt / 0.3);
+      this.advance(p, p.speed * p.w * (p.dodge > 0 ? 0.4 : 1) * dt);
+      if (p.w > 0.05) {
+        const want = Math.atan2(p.dirx, p.dirz), dh = wrapAng(want - p.heading);
+        p.heading += clamp(dh, -PED.TURN * dt, PED.TURN * dt);
+      }
+      p.x = p.bx + p.ox; p.z = p.bz + p.oz;
+
+      // contact : le taxi est arrêté net (renvoyé à sa position précédente), -5 $, le piéton recule d'un pas
+      dx = p.x - taxi.pos.x; dz = p.z - taxi.pos.z; lf = dx * fx + dz * fz; lr = dx * rx + dz * rz;
+      p.hitCD -= dt;
+      if (Math.abs(lf) < taxi.halfL + PED.R && Math.abs(lr) < taxi.halfW + PED.R) {
+        const s = lr >= 0 ? 1 : -1, push = taxi.halfW + PED.R + 0.3 - Math.abs(lr);
+        p.tox = p.ox + rx * s * push; p.toz = p.oz + rz * s * push; p.dodge = 1;
+        if (Math.abs(ts) > 1.5) {
+          taxi.pos.x = taxi.px; taxi.pos.z = taxi.pz; taxi.speed = 0;
+          taxi.root.position.x = taxi.pos.x; taxi.root.position.z = taxi.pos.z;
+          if (p.hitCD <= 0 && game.state === 'play') {
+            p.hitCD = 1.5; p.stumble = 0.5;
+            game.money = Math.max(0, game.money - PED.PENALTY);
+            game.shake = Math.max(game.shake, 0.25);
+            floatText(`−${PED.PENALTY} $`, `${esc(p.name)} : « Hé ! Attention ! »`, 'bad');
+          }
+        }
+      }
+
+      this.render(p, dt, d);
+    }
+  },
+
+  render(p, dt, d) {
+    const far = d > PED.HIDE_R || p.role === 'inTaxi';
+    p.holder.visible = !far;
+    p.stumble = Math.max(0, p.stumble - dt);
+    p.holder.position.set(p.x, city.heightAt(p.x, p.z) + p.yo, p.z);
+    p.holder.rotation.set(p.stumble > 0 ? -0.26 * Math.sin(Math.PI * (1 - p.stumble / 0.5)) : 0, p.heading, 0);
+    // animation : chaque image < 80 m, une image sur 3 jusqu'à 200 m, figée au-delà
+    p.acc += dt;
+    if (!far && (d < PED.ANIM_FULL || (d < PED.ANIM_SLOW && (this.frame + p.idx) % 3 === 0))) { this.animate(p, p.acc, d); p.acc = 0; }
+    else if (p.acc > 0.25) p.acc = 0.25;
+  },
+};
+
+/* ============================================================
+   Circulation : voitures low-poly qui roulent à droite sur le réseau routier
+   ============================================================ */
+const TRAFFIC = {
+  COUNT: 32,
+  SPAWN_R: 220, START_MIN: 35, GAP: 18,          // au départ : à 35–220 m du taxi, à 18 m les unes des autres
+  KEEP_R: 260, TELE_MIN: 100, TELE_MAX: 230, HIDE_R: 280,   // plus serré autour du taxi : rues plus animées
+  V_MAIN: 12, V_STREET: 8, V_TURN: 4.5,          // m/s
+  ACC: 3, DEC: 7, BLOCKED_UTURN: 5,              // bloquée 5 s (taxi garé en face…) -> demi-tour
+  PENALTY: 10,                                   // $ perdus quand le taxi percute une voiture
+};
+const CAR_COLORS = [0xf2f2f0, 0xb8bcc2, 0x5a5f66, 0x1f3a68, 0x9c1c1c, 0xd8c9a3, 0x1d1f22, 0x2f5d3a, 0xc9a227, 0x7a2e1f];
+const carDrivable = rd => rd._cls !== R_TRACK && rd.type !== 'service' && rd.type !== 'pedestrian';
+
+// voiture en boîtes fusionnées (un seul mesh, couleurs par sommet) : berline, citadine, fourgon, pick-up
+function buildCarGeometry(kind, paintHex) {
+  const parts = [], paint = new THREE.Color(paintHex);
+  const glass = new THREE.Color(0x2a3440), dark = new THREE.Color(0x1c1d20), head = new THREE.Color(0xfff6d0), tail = new THREE.Color(0xc81e1e);
+  const add = (geo, col, x, y, z) => {
+    geo = geo.toNonIndexed(); geo.translate(x, y, z);
+    const n = geo.attributes.position.count, c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.set([col.r, col.g, col.b], i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); geo.deleteAttribute('uv');
+    parts.push(geo);
+  };
+  const box = (w, h, l, col, x, y, z) => add(new THREE.BoxGeometry(w, h, l), col, x, y, z);
+  const K = {
+    sedan:  { W: 1.76, L: 4.3, body: 0.62, cab: [1.56, 0.5, 2.1, -0.2] },
+    hatch:  { W: 1.68, L: 3.8, body: 0.62, cab: [1.52, 0.55, 2.0, -0.35] },
+    van:    { W: 1.86, L: 4.6, body: 1.35, cab: null },
+    pickup: { W: 1.80, L: 4.8, body: 0.66, cab: [1.62, 0.6, 1.6, 0.75] },
+  }[kind];
+  const wy = 0.34;
+  box(K.W, K.body, K.L, paint, 0, wy + 0.08 + K.body / 2, 0);
+  if (K.cab) {
+    const [w, h, l, z] = K.cab, y = wy + 0.08 + K.body + h / 2;
+    box(w, h, l, glass, 0, y, z);
+    box(w + 0.02, 0.07, l - 0.15, paint, 0, y + h / 2 + 0.03, z);
+  } else {
+    box(K.W + 0.01, 0.5, 0.9, glass, 0, 1.25, K.L / 2 - 0.5);       // pare-brise et vitres avant du fourgon
+    box(K.W + 0.01, 0.35, 2.4, glass, 0, 1.3, -0.4);
+  }
+  if (kind === 'pickup') box(K.W - 0.1, 0.35, 1.9, dark, 0, wy + 0.08 + K.body + 0.1, -1.25);   // benne
+  box(K.W + 0.04, 0.22, 0.18, dark, 0, wy + 0.2, K.L / 2);         // pare-chocs
+  box(K.W + 0.04, 0.22, 0.18, dark, 0, wy + 0.2, -K.L / 2);
+  for (const s of [-1, 1]) {
+    box(0.34, 0.14, 0.04, head, s * (K.W / 2 - 0.3), wy + 0.08 + K.body * 0.7, K.L / 2 + 0.01);
+    box(0.3, 0.13, 0.04, tail, s * (K.W / 2 - 0.28), wy + 0.08 + K.body * 0.7, -K.L / 2 - 0.01);
+    for (const z of [K.L / 2 - 0.85, -K.L / 2 + 0.85]) add(new THREE.CylinderGeometry(wy, wy, 0.26, 10).rotateZ(Math.PI / 2), dark, s * (K.W / 2 - 0.08), wy, z);
+  }
+  const geo = mergeGeometries(parts);
+  geo.computeBoundingSphere();
+  return { geo, halfW: K.W / 2, halfL: K.L / 2 + 0.1 };
+}
+
+// rectangles orientés (centre, cap, demi-largeur, demi-longueur) : profondeur de pénétration (0 = pas de contact)
+// et, dans out, la direction où pousser A pour le sortir de B (axes séparateurs, plus petit recouvrement)
+function rectsPush(ax, az, ah, aw, al, bx, bz, bh, bw, bl, out) {
+  const sa = Math.sin(ah), ca = Math.cos(ah), sb = Math.sin(bh), cb = Math.cos(bh);
+  const dx = bx - ax, dz = bz - az;
+  let best = Infinity;
+  for (const [ux, uz] of [[sa, ca], [ca, -sa], [sb, cb], [cb, -sb]]) {
+    const ra = Math.abs(al * (sa * ux + ca * uz)) + Math.abs(aw * (ca * ux - sa * uz));
+    const rb = Math.abs(bl * (sb * ux + cb * uz)) + Math.abs(bw * (cb * ux - sb * uz));
+    const proj = dx * ux + dz * uz, ov = ra + rb - Math.abs(proj);
+    if (ov <= 0) return 0;
+    if (ov < best) { best = ov; const s = proj > 0 ? -1 : 1; if (out) { out.x = ux * s; out.z = uz * s; } }
+  }
+  return best;
+}
+const rectsOverlap = (...a) => rectsPush(...a, null) > 0;
+const _push = { x: 0, z: 0 };
+
+const traffic = {
+  cars: [], edges: [], cum: [], total: 0, mat: null,
+
+  init() {
+    const G = city.graph;
+    // tronçons où l'on peut faire naître une voiture (une fois par paire de nœuds), au prorata de la longueur
+    for (let a = 0; a < G.adj.length; a++) for (const [b, d, rd] of G.adj[a])
+      if (a < b && d > 2 && rd && carDrivable(rd)) { this.edges.push([a, b, d, rd]); this.total += d; this.cum.push(this.total); }
+    if (!this.edges.length) return;
+    this.mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const kinds = ['sedan', 'sedan', 'hatch', 'hatch', 'van', 'pickup'];
+    for (let i = 0; i < TRAFFIC.COUNT; i++) {
+      const rnd = mulberry32(hashStr('car' + i));
+      const { geo, halfW, halfL } = buildCarGeometry(kinds[i % kinds.length], CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)]);
+      const mesh = new THREE.Mesh(geo, this.mat);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.rotation.order = 'YXZ'; mesh.visible = false;
+      scene.add(mesh);
+      this.cars.push({ i, mesh, halfW, halfL, rnd, route: [], roads: [], cum: [], s: 0, x: 0, z: 0, heading: 0, v: 0, pitch: 0,
+        blocked: 0, stun: 0, hitCD: 0 });
+    }
+    console.info(`[trafic] ${this.cars.length} voitures, ${(this.total / 1000).toFixed(1)} km de rues ouvertes`);
+  },
+
+  // ---- itinéraire : liste de nœuds du graphe routier, prolongée au hasard (tout droit plus probable)
+  laneOff: rd => rd.w / 4,                                  // milieu de la voie de droite
+  pushNode(c, n, rd) {
+    const G = city.graph, k = c.route.length;
+    c.cum.push(k ? c.cum[k - 1] + Math.hypot(G.x[n] - G.x[c.route[k - 1]], G.z[n] - G.z[c.route[k - 1]]) : 0);
+    c.route.push(n); if (k) c.roads.push(rd);
+  },
+  extend(c) {
+    const G = city.graph;
+    while (c.cum[c.cum.length - 1] - c.s < 40) {
+      const k = c.route.length, last = c.route[k - 1], prev = c.route[k - 2];
+      const inx = G.x[last] - G.x[prev], inz = G.z[last] - G.z[prev], inl = Math.hypot(inx, inz) || 1;
+      let tot = 0;
+      const opts = [];
+      for (const [n, , rd] of G.adj[last]) {
+        if (n === prev || !rd || !carDrivable(rd)) continue;
+        const ox = G.x[n] - G.x[last], oz = G.z[n] - G.z[last], ol = Math.hypot(ox, oz) || 1;
+        const w = 0.25 + Math.max(0, (inx * ox + inz * oz) / (inl * ol)) * 2;   // tout droit ≈ 9 fois plus probable qu'un virage serré
+        opts.push([n, rd, w]); tot += w;
+      }
+      if (!opts.length) { this.pushNode(c, prev, c.roads[c.roads.length - 1]); continue; }   // impasse : demi-tour
+      let r = c.rnd() * tot, pick = opts[opts.length - 1];
+      for (const o of opts) if ((r -= o[2]) <= 0) { pick = o; break; }
+      this.pushNode(c, pick[0], pick[1]);
+    }
+  },
+  // point de la voie à la distance s de l'itinéraire (décalé à droite du sens de marche)
+  laneAt(c, s, out) {
+    const G = city.graph;
+    let i = 0; while (i < c.cum.length - 2 && c.cum[i + 1] < s) i++;
+    const a = c.route[i], b = c.route[i + 1], l = c.cum[i + 1] - c.cum[i] || 1, t = clamp((s - c.cum[i]) / l, 0, 1);
+    const dx = (G.x[b] - G.x[a]) / l, dz = (G.z[b] - G.z[a]) / l, o = this.laneOff(c.roads[i]);
+    out.x = G.x[a] + dx * l * t - dz * o; out.z = G.z[a] + dz * l * t + dx * o;
+    out.i = i;
+    return out;
+  },
+  placeOn(c, a, b, rd, u) {
+    c.route.length = 0; c.roads.length = 0; c.cum.length = 0;
+    this.pushNode(c, a, null); this.pushNode(c, b, rd);
+    c.s = u; this.extend(c);
+    const p = this.laneAt(c, c.s, _lane), q = this.laneAt(c, c.s + 2, _lane2);
+    c.x = p.x; c.z = p.z; c.heading = Math.atan2(q.x - p.x, q.z - p.z);
+    c.v = 0; c.blocked = c.stun = c.hitCD = 0;
+    c.mesh.visible = true;
+  },
+  randomPlace(c, test) {
+    for (let k = 0; k < 200; k++) {
+      const r = c.rnd() * this.total;
+      let lo = 0, hi = this.cum.length - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (this.cum[m] < r) lo = m + 1; else hi = m; }
+      const [a, b, d, rd] = this.edges[lo], fwd = c.rnd() < 0.5, u = c.rnd() * d;
+      const G = city.graph, A = fwd ? a : b, B = fwd ? b : a, t = u / d;
+      const x = G.x[A] + (G.x[B] - G.x[A]) * t, z = G.z[A] + (G.z[B] - G.z[A]) * t;
+      if (test(x, z)) { this.placeOn(c, A, B, rd, u); return true; }
+    }
+    return false;
+  },
+  spawn() {
+    const placed = [];
+    for (const c of this.cars) {
+      const ok = (x, z) => { const d = Math.hypot(x - taxi.pos.x, z - taxi.pos.z); return d > TRAFFIC.START_MIN && d < TRAFFIC.SPAWN_R && placed.every(([px, pz]) => Math.hypot(px - x, pz - z) > TRAFFIC.GAP); };
+      if (this.randomPlace(c, ok) || this.randomPlace(c, (x, z) => Math.hypot(x - taxi.pos.x, z - taxi.pos.z) > TRAFFIC.START_MIN)) placed.push([c.x, c.z]);
+    }
+  },
+  uturn(c) {
+    const p = this.laneAt(c, c.s, _lane), i = p.i, a = c.route[i], b = c.route[i + 1], rd = c.roads[i];
+    const x = p.x, z = p.z, h = c.heading;
+    this.placeOn(c, b, a, rd, (c.cum[i + 1] - c.s));
+    c.x = x; c.z = z; c.heading = h;       // garde position et cap : la voiture pivote vers l'autre voie
+  },
+
+  update(dt) {
+    if (!this.cars.length) return;
+    const G = city.graph, tfx = Math.sin(taxi.heading), tfz = Math.cos(taxi.heading);
+    for (const c of this.cars) {
+      const dTaxi = Math.hypot(c.x - taxi.pos.x, c.z - taxi.pos.z);
+      if (dTaxi > TRAFFIC.KEEP_R && !peds.onScreen(c.x, c.z)) {   // trop loin : réapparaît derrière la caméra
+        this.randomPlace(c, (x, z) => { const dx = x - taxi.pos.x, dz = z - taxi.pos.z, d = Math.hypot(dx, dz);
+          return d > TRAFFIC.TELE_MIN && d < TRAFFIC.TELE_MAX && dx * tfx + dz * tfz < 0 && !peds.onScreen(x, z) && this.cars.every(o => o === c || Math.hypot(o.x - x, o.z - z) > 15); });
+        continue;
+      }
+      const fx = Math.sin(c.heading), fz = Math.cos(c.heading), rx = fz, rz = -fx;
+      const i0 = this.laneAt(c, c.s, _lane).i;
+      // vitesse voulue : type de rue, virages à venir, obstacles devant (taxi, voitures, piétons)
+      let vt = c.roads[i0]._cls === R_MAIN ? TRAFFIC.V_MAIN : TRAFFIC.V_STREET;
+      for (let j = i0 + 1; j < c.route.length - 1 && c.cum[j] - c.s < 30; j++) {
+        const a = c.route[j - 1], b = c.route[j], n = c.route[j + 1];
+        const ux = G.x[b] - G.x[a], uz = G.z[b] - G.z[a], vx = G.x[n] - G.x[b], vz = G.z[n] - G.z[b];
+        const ang = Math.acos(clamp((ux * vx + uz * vz) / ((Math.hypot(ux, uz) * Math.hypot(vx, vz)) || 1), -1, 1));
+        if (ang > 0.5) vt = Math.min(vt, Math.sqrt((TRAFFIC.V_TURN + (1 - ang / Math.PI) * 3) ** 2 + 2 * TRAFFIC.DEC * Math.max(0, c.cum[j] - c.s - 3)));
+      }
+      let obst = false;
+      const look = 4 + c.v * 2;
+      const check = (ox, oz, ow, ol) => {
+        const dx = ox - c.x, dz = oz - c.z, ahead = dx * fx + dz * fz, lat = dx * rx + dz * rz;
+        if (ahead > 0 && ahead < look + c.halfL + ol && Math.abs(lat) < c.halfW + ow + 0.4) {
+          const gap = ahead - c.halfL - ol;
+          vt = Math.min(vt, Math.max(0, (gap - 1.5) * 1.2)); obst = true;
+        }
+      };
+      check(taxi.pos.x, taxi.pos.z, taxi.halfW, taxi.halfL);
+      for (const o of this.cars) if (o !== c && o.mesh.visible) check(o.x, o.z, o.halfW, o.halfL);
+      for (const p of peds.list) if (p.holder.visible) check(p.x, p.z, PED.R, PED.R);
+      if (c.stun > 0) { c.stun -= dt; vt = 0; }
+      c.v += clamp(vt - c.v, -(vt < 1 ? 12 : TRAFFIC.DEC) * dt, TRAFFIC.ACC * dt);
+      // bloquée longtemps (taxi arrêté en face, rue bouchée) : demi-tour
+      c.blocked = obst && c.v < 0.5 ? c.blocked + dt : 0;
+      if (c.blocked > TRAFFIC.BLOCKED_UTURN) { this.uturn(c); continue; }
+
+      // avance sur l'itinéraire ; la voiture suit le point de voie (virages lissés)
+      c.s += c.v * dt;
+      while (c.cum.length > 3 && c.s > c.cum[1]) { const d0 = c.cum[1]; c.route.shift(); c.roads.shift(); c.cum.shift(); for (let k = 0; k < c.cum.length; k++) c.cum[k] -= d0; c.s -= d0; }
+      this.extend(c);
+      const p = this.laneAt(c, c.s, _lane), q = this.laneAt(c, c.s + 3 + c.v * 0.3, _lane2);
+      if (c.stun <= 0) {               // voiture heurtée : elle reste immobile le temps de se remettre
+        const k = 1 - Math.exp(-8 * dt);
+        c.x += (p.x - c.x) * k; c.z += (p.z - c.z) * k;
+        if (c.v > 0.2) c.heading += clamp(wrapAng(Math.atan2(q.x - c.x, q.z - c.z) - c.heading), -2.5 * dt, 2.5 * dt);
+      }
+
+      // accrochage : le taxi est poussé hors de la voiture (jamais bloqué : marche arrière ou braquage le dégagent) ;
+      // rebond et -10 $ seulement s'il roulait VERS la voiture
+      c.hitCD -= dt;
+      const depth = rectsPush(taxi.pos.x, taxi.pos.z, taxi.heading, taxi.halfW, taxi.halfL, c.x, c.z, c.heading, c.halfW, c.halfL, _push);
+      if (depth > 0) {
+        taxi.pos.x += _push.x * (depth + 0.02); taxi.pos.z += _push.z * (depth + 0.02);
+        taxi.root.position.x = taxi.pos.x; taxi.root.position.z = taxi.pos.z;
+        const tv = taxi.speed, toward = tv * (tfx * (c.x - taxi.pos.x) + tfz * (c.z - taxi.pos.z)) > 0;
+        if (toward) {
+          taxi.speed = -Math.sign(tv) * Math.min(2, Math.abs(tv) * 0.25);   // petit rebond
+          c.v = 0; c.stun = Math.max(c.stun, 1.5);
+          if (Math.abs(tv) > 2 && c.hitCD <= 0 && game.state === 'play') {
+            c.hitCD = 2;
+            game.money = Math.max(0, game.money - TRAFFIC.PENALTY);
+            game.shake = Math.max(game.shake, 0.45);
+            flash('#ff3030', 0.25);
+            floatText(`−${TRAFFIC.PENALTY} $`, 'Accrochage ! Le conducteur n\'est pas content.', 'bad');
+          }
+        }
+      }
+
+      // rendu : hauteur de roulage (pont compris) et tangage
+      const far = dTaxi > TRAFFIC.HIDE_R;
+      c.mesh.visible = !far;
+      if (far) continue;
+      const gy = (x, z) => city.groundY(x, z, city.nearestRoad(x, z, 8));
+      const y = gy(c.x, c.z);
+      if (dTaxi < 120) {
+        const hF = gy(c.x + fx * c.halfL * 0.8, c.z + fz * c.halfL * 0.8), hB = gy(c.x - fx * c.halfL * 0.8, c.z - fz * c.halfL * 0.8);
+        c.pitch += (-Math.atan2(hF - hB, c.halfL * 1.6) - c.pitch) * Math.min(1, dt * 8);
+      }
+      c.mesh.position.set(c.x, y, c.z);
+      c.mesh.rotation.set(c.pitch, c.heading, 0);
+    }
+  },
+};
+const _lane = { x: 0, z: 0, i: 0 }, _lane2 = { x: 0, z: 0, i: 0 };
+
+/* ============================================================
    Caméra & boucle
    ============================================================ */
 const camTarget = new THREE.Vector3(), camLook = new THREE.Vector3();
@@ -1417,12 +2438,16 @@ function loop(now) {
   if (game.state === 'play') {
     updateTaxi(dt);
     if (game.state === 'play') updateRide(dt);
+    if (game.state === 'play') peds.update(dt);
+    if (game.state === 'play') traffic.update(dt);
     updateHUD();
     updateCamera(dt);
+    if (game.state === 'play') minimap.draw(dt);
   } else if (game.state === 'dying') {
     game.dying -= dt;
     updateCamera(dt);
     updateHUD();
+    minimap.draw(dt);
     if (game.dying <= 0) showEnd();
   } else if (city && (game.state === 'title' || game.state === 'over')) {
     titleAngle += dt * 0.06;
@@ -1465,19 +2490,30 @@ try {
   let done = 0;
   const total = TEX_NAMES.length + ROAD_TEX_NAMES.length;
   const progress = () => { $('playBtn').textContent = `Chargement… ${++done}/${total}`; };
-  const [textures, roadTextures, taxiOk] = await Promise.all([
+  const [textures, roadTextures, taxiOk, npcOk] = await Promise.all([
     loadTextures(TEX_NAMES, progress),
     loadTextures(ROAD_TEX_NAMES, progress),
     loadTaxiModel(),
+    loadNpcModels().catch(e => { console.warn('[pnj] chargement impossible, partie sans piétons', e); return false; }),
   ]);
   makeBuildingMaterials(textures);
   makeRoadMaterials(roadTextures);
   city = buildCityFromData(data, scene);
   if (!city.spawnPoints.length) throw new Error('aucun point de prise en charge dans city.json');
+  minimap.init(data);
+  traffic.init();
+  if (npcOk) peds.init(data);
+  else {   // sans les GLB (souvent : page ouverte en file://), on le dit au lieu de jouer sans piétons en silence
+    $('loadError').style.display = 'block';
+    $('loadError').textContent = location.protocol === 'file:'
+      ? 'Piétons indisponibles en double-clic (file://) : lance « python -m http.server 8000 » dans le dossier du jeu, puis ouvre http://localhost:8000'
+      : 'Piétons indisponibles : assets/models/npc01–06.glb introuvables (voir la console).';
+  }
   const credits = [...data.attribution];
   if (textures.some(Boolean)) credits.push('Textures : générées avec Higgsfield');
   if (roadTextures.some(Boolean)) credits.push('Road textures: generated with Higgsfield');
   if (taxiOk) credits.push('Taxi model: generated with Higgsfield (SAM 3D)');
+  if (peds.list.length) credits.push('Characters: generated with Higgsfield (GPT Image, SAM 3D, Meshy rigging)');
   $('creditsList').innerHTML = credits.map(a => `<li>${a.replace(/</g, '&lt;')}</li>`).join('');
   const has = s => data.attribution.some(a => a.includes(s));
   $('attrib').textContent = ['© OpenStreetMap contributors',
@@ -1486,9 +2522,10 @@ try {
     has('Copernicus') && 'Terrain: Copernicus DEM'].filter(Boolean).join(' · ');
   taxi.pos.set(city.spawnPoints[0].zone.x, 0, city.spawnPoints[0].zone.z);
   // précompile les shaders (sinon la première seconde de jeu saccade) — marqueurs et flèche inclus
-  for (const o of [client, pickupMarker, destMarker, arrow]) o.visible = true;
+  const warm = [client, pickupMarker, destMarker, arrow, ...peds.list.map(p => p.holder), ...traffic.cars.map(c => c.mesh)];
+  for (const o of warm) o.visible = true;
   renderer.compile(scene, camera);
-  for (const o of [client, pickupMarker, destMarker, arrow]) o.visible = false;
+  for (const o of warm) o.visible = false;
   game.state = 'title';
   $('playBtn').disabled = false;
   $('playBtn').textContent = 'Jouer';

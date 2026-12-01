@@ -1,0 +1,194 @@
+=== npc01_rigged_walk.glb  (3.23 Mo)
+  triangles : 9258   meshes : 1   matériaux : 1
+  textures  : image/png 1113 Ko
+  skins     : 1  (24 articulations)
+  animation : 'Armature|Casual_Walk|baselayer'  4.2 s, 66 canaux ['rotation', 'scale', 'translation'], translation sur ['Head', 'Hips', 'LeftArm', 'LeftFoot', 'LeftForeArm', 'LeftHand', 'LeftLeg', 'LeftShoulder', 'LeftToeBase', 'LeftUpLeg', 'RightArm', 'RightFoot', 'RightForeArm', 'RightHand', 'RightLeg', 'RightShoulder', 'RightToeBase', 'RightUpLeg', 'Spine', 'Spine01', 'Spine02', 'neck']
+  articulations (nom <- parent) :
+    Hips                         <- Armature
+    Spine02                      <- Hips
+    Spine01                      <- Spine02
+    Spine                        <- Spine01
+    neck                         <- Spine
+    Head                         <- neck
+    head_end                     <- Head
+    headfront                    <- Head
+    LeftShoulder                 <- Spine
+    LeftArm                      <- LeftShoulder
+    LeftForeArm                  <- LeftArm
+    LeftHand                     <- LeftForeArm
+    RightShoulder                <- Spine
+    RightArm                     <- RightShoulder
+    RightForeArm                 <- RightArm
+    RightHand                    <- RightForeArm
+    LeftUpLeg                    <- Hips
+    LeftLeg                      <- LeftUpLeg
+    LeftFoot                     <- LeftLeg
+    LeftToeBase                  <- LeftFoot
+    RightUpLeg                   <- Hips
+    RightLeg                     <- RightUpLeg
+    RightFoot                    <- RightLeg
+    RightToeBase                 <- RightFoot
+
+=== npc02_rigged.glb  (2.90 Mo)
+  triangles : 6888   meshes : 1   matériaux : 1
+  textures  : image/png 1340 Ko
+  skins     : 1  (24 articulations)
+  animation : 'Armature|clip0|baselayer'  0.033 s, 72 canaux ['rotation', 'scale', 'translation'], translation sur ['Head', 'Hips', 'LeftArm', 'LeftFoot', 'LeftForeArm', 'LeftHand', 'LeftLeg', 'LeftShoulder', 'LeftToeBase', 'LeftUpLeg', 'RightArm', 'RightFoot', 'RightForeArm', 'RightHand', 'RightLeg', 'RightShoulder', 'RightToeBase', 'RightUpLeg', 'Spine', 'Spine01', 'Spine02', 'head_end', 'headfront', 'neck']
+  articulations (nom <- parent) :
+    Hips                         <- Armature
+    Spine02                      <- Hips
+    Spine01                      <- Spine02
+    Spine                        <- Spine01
+    neck                         <- Spine
+    Head                         <- neck
+    head_end                     <- Head
+    headfront                    <- Head
+    LeftShoulder                 <- Spine
+    LeftArm                      <- LeftShoulder
+    LeftForeArm                  <- LeftArm
+    LeftHand                     <- LeftForeArm
+    RightShoulder                <- Spine
+    RightArm                     <- RightShoulder
+    RightForeArm                 <- RightArm
+    RightHand                    <- RightForeArm
+    LeftUpLeg                    <- Hips
+    LeftLeg                      <- LeftUpLeg
+    LeftFoot                     <- LeftLeg
+    LeftToeBase                  <- LeftFoot
+    RightUpLeg                   <- Hips
+    RightLeg                     <- RightUpLeg
+    RightFoot                    <- RightLeg
+    RightToeBase                 <- RightFoot
+
+=== npc03_rigged.glb  (2.76 Mo)
+  triangles : 6990   meshes : 1   matériaux : 1
+  textures  : image/png 1185 Ko
+  skins     : 1  (24 articulations)
+  animation : 'Armature|clip0|baselayer'  0.033 s, 72 canaux ['rotation', 'scale', 'translation'], translation sur ['Head', 'Hips', 'LeftArm', 'LeftFoot', 'LeftForeArm', 'LeftHand', 'LeftLeg', 'LeftShoulder', 'LeftToeBase', 'LeftUpLeg', 'RightArm', 'RightFoot', 'RightForeArm', 'RightHand', 'RightLeg', 'RightShoulder', 'RightToeBase', 'RightUpLeg', 'Spine', 'Spine01', 'Spine02', 'head_end', 'headfront', 'neck']
+  articulations (nom <- parent) :
+    Hips                         <- Armature
+    Spine02                      <- Hips
+    Spine01                      <- Spine02
+    Spine                        <- Spine01
+    neck                         <- Spine
+    Head                         <- neck
+    head_end                     <- Head
+    headfront                    <- Head
+    LeftShoulder                 <- Spine
+    LeftArm                      <- LeftShoulder
+    LeftForeArm                  <- LeftArm
+    LeftHand                     <- LeftForeArm
+    RightShoulder                <- Spine
+    RightArm                     <- RightShoulder
+    RightForeArm                 <- RightArm
+    RightHand                    <- RightForeArm
+    LeftUpLeg                    <- Hips
+    LeftLeg                      <- LeftUpLeg
+    LeftFoot                     <- LeftLeg
+    LeftToeBase                  <- LeftFoot
+    RightUpLeg                   <- Hips
+    RightLeg                     <- RightUpLeg
+    RightFoot                    <- RightLeg
+    RightToeBase                 <- RightFoot
+
+=== npc04_rigged.glb  (2.37 Mo)
+  triangles : 4984   meshes : 1   matériaux : 1
+  textures  : image/png 1215 Ko
+  skins     : 1  (24 articulations)
+  animation : 'Armature|clip0|baselayer'  0.033 s, 72 canaux ['rotation', 'scale', 'translation'], translation sur ['Head', 'Hips', 'LeftArm', 'LeftFoot', 'LeftForeArm', 'LeftHand', 'LeftLeg', 'LeftShoulder', 'LeftToeBase', 'LeftUpLeg', 'RightArm', 'RightFoot', 'RightForeArm', 'RightHand', 'RightLeg', 'RightShoulder', 'RightToeBase', 'RightUpLeg', 'Spine', 'Spine01', 'Spine02', 'head_end', 'headfront', 'neck']
+  articulations (nom <- parent) :
+    Hips                         <- Armature
+    Spine02                      <- Hips
+    Spine01                      <- Spine02
+    Spine                        <- Spine01
+    neck                         <- Spine
+    Head                         <- neck
+    head_end                     <- Head
+    headfront                    <- Head
+    LeftShoulder                 <- Spine
+    LeftArm                      <- LeftShoulder
+    LeftForeArm                  <- LeftArm
+    LeftHand                     <- LeftForeArm
+    RightShoulder                <- Spine
+    RightArm                     <- RightShoulder
+    RightForeArm                 <- RightArm
+    RightHand                    <- RightForeArm
+    LeftUpLeg                    <- Hips
+    LeftLeg                      <- LeftUpLeg
+    LeftFoot                     <- LeftLeg
+    LeftToeBase                  <- LeftFoot
+    RightUpLeg                   <- Hips
+    RightLeg                     <- RightUpLeg
+    RightFoot                    <- RightLeg
+    RightToeBase                 <- RightFoot
+
+=== npc05_rigged.glb  (3.44 Mo)
+  triangles : 10545   meshes : 1   matériaux : 1
+  textures  : image/png 1123 Ko
+  skins     : 1  (24 articulations)
+  animation : 'Armature|clip0|baselayer'  0.033 s, 72 canaux ['rotation', 'scale', 'translation'], translation sur ['Head', 'Hips', 'LeftArm', 'LeftFoot', 'LeftForeArm', 'LeftHand', 'LeftLeg', 'LeftShoulder', 'LeftToeBase', 'LeftUpLeg', 'RightArm', 'RightFoot', 'RightForeArm', 'RightHand', 'RightLeg', 'RightShoulder', 'RightToeBase', 'RightUpLeg', 'Spine', 'Spine01', 'Spine02', 'head_end', 'headfront', 'neck']
+  articulations (nom <- parent) :
+    Hips                         <- Armature
+    Spine02                      <- Hips
+    Spine01                      <- Spine02
+    Spine                        <- Spine01
+    neck                         <- Spine
+    Head                         <- neck
+    head_end                     <- Head
+    headfront                    <- Head
+    LeftShoulder                 <- Spine
+    LeftArm                      <- LeftShoulder
+    LeftForeArm                  <- LeftArm
+    LeftHand                     <- LeftForeArm
+    RightShoulder                <- Spine
+    RightArm                     <- RightShoulder
+    RightForeArm                 <- RightArm
+    RightHand                    <- RightForeArm
+    LeftUpLeg                    <- Hips
+    LeftLeg                      <- LeftUpLeg
+    LeftFoot                     <- LeftLeg
+    LeftToeBase                  <- LeftFoot
+    RightUpLeg                   <- Hips
+    RightLeg                     <- RightUpLeg
+    RightFoot                    <- RightLeg
+    RightToeBase                 <- RightFoot
+
+=== npc06_rigged.glb  (2.56 Mo)
+  triangles : 5684   meshes : 1   matériaux : 1
+  textures  : image/png 1259 Ko
+  skins     : 1  (24 articulations)
+  animation : 'Armature|clip0|baselayer'  0.033 s, 72 canaux ['rotation', 'scale', 'translation'], translation sur ['Head', 'Hips', 'LeftArm', 'LeftFoot', 'LeftForeArm', 'LeftHand', 'LeftLeg', 'LeftShoulder', 'LeftToeBase', 'LeftUpLeg', 'RightArm', 'RightFoot', 'RightForeArm', 'RightHand', 'RightLeg', 'RightShoulder', 'RightToeBase', 'RightUpLeg', 'Spine', 'Spine01', 'Spine02', 'head_end', 'headfront', 'neck']
+  articulations (nom <- parent) :
+    Hips                         <- Armature
+    Spine02                      <- Hips
+    Spine01                      <- Spine02
+    Spine                        <- Spine01
+    neck                         <- Spine
+    Head                         <- neck
+    head_end                     <- Head
+    headfront                    <- Head
+    LeftShoulder                 <- Spine
+    LeftArm                      <- LeftShoulder
+    LeftForeArm                  <- LeftArm
+    LeftHand                     <- LeftForeArm
+    RightShoulder                <- Spine
+    RightArm                     <- RightShoulder
+    RightForeArm                 <- RightArm
+    RightHand                    <- RightForeArm
+    LeftUpLeg                    <- Hips
+    LeftLeg                      <- LeftUpLeg
+    LeftFoot                     <- LeftLeg
+    LeftToeBase                  <- LeftFoot
+    RightUpLeg                   <- Hips
+    RightLeg                     <- RightUpLeg
+    RightFoot                    <- RightLeg
+    RightToeBase                 <- RightFoot
+
+=== COMPARAISON (référence : npc01_rigged_walk.glb, 24 articulations)
+  npc02_rigged.glb         IDENTIQUE (noms, ordre, hiérarchie)
+  npc03_rigged.glb         IDENTIQUE (noms, ordre, hiérarchie)
+  npc04_rigged.glb         IDENTIQUE (noms, ordre, hiérarchie)
+  npc05_rigged.glb         IDENTIQUE (noms, ordre, hiérarchie)
+  npc06_rigged.glb         IDENTIQUE (noms, ordre, hiérarchie)
+
+=> Les six squelettes sont identiques : le clip de marche de npc01 peut être joué tel quel sur chaque modèle (AnimationMixer par instance, §3.1).

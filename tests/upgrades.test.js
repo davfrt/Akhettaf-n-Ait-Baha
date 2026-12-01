@@ -4,7 +4,7 @@ const Rules = require('../rules.js');
 
 test('with no Upgrade bought, every effect is neutral', () => {
   assert.deepStrictEqual(Rules.upgradeEffects({}),
-    { speed: 1, grip: 1, brake: 1, damage: 1, comfort: 1, repair: 1, clients: 1, shiny: 1, seats: 1, traffic: false });
+    { speed: 1, grip: 1, brake: 1, damage: 1, comfort: 1, repair: 1, clients: 1, shiny: 1, seats: 1, traffic: false, sand: false });
 });
 
 test('each Engine level raises the top speed, level 3 the most', () => {

@@ -1463,7 +1463,10 @@ function updateRide(dt) {
   const first = game.aboard[0], fz = first ? first.b.zone : target, fd = dTo(fz);
   arrow.visible = !!first && Rules.navAids(save.upgrades.nav).arrow;
   arrow.position.set(taxi.pos.x, taxi.root.position.y + 3.3 + Math.sin(performance.now() / 200) * 0.15, taxi.pos.z);
-  arrow.rotation.y = Math.atan2(fz.x - taxi.pos.x, fz.z - taxi.pos.z);
+  // Raccourcis sable : la flèche vise d'abord l'endroit où le tracé quitte la route, puis suit le sable jusqu'à l'arrêt
+  const sr = first && minimap.routes[0], cut = sr && sr.sand && sr[sr.length - 2];
+  const aim = cut && Math.hypot(cut[0] - taxi.pos.x, cut[1] - taxi.pos.z) > 10 ? { x: cut[0], z: cut[1] } : fz;
+  arrow.rotation.y = Math.atan2(aim.x - taxi.pos.x, aim.z - taxi.pos.z);
 
   const free = upgradeFx.seats - game.aboard.length;
   const more = first && free ? ` · ${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}` : '';
@@ -1601,7 +1604,28 @@ const minimap = {
       for (let n = best, guard = 0; n >= 0 && isFinite(bd) && guard < 5000; n = leg.prev[n], guard++) route.push([G.x[n], G.z[n]]);
     }
     route.push([T.x, T.z]);
+    if (upgradeFx.sand) this.sandCut(route);
     return route;
+  },
+
+  // Raccourcis sable (#22) : le tracé quitte la route au point d'où couper par le sable jusqu'à la cible est le plus
+  // rapide (Rules.sandCuts), jamais à travers un bâtiment ni l'oued ; route.sand : le dernier tronçon est dans le sable
+  sandCut(route) {
+    const [tx, tz] = route[route.length - 1], along = [0];
+    for (let i = 1; i < route.length; i++) along.push(along[i - 1] + Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]));
+    const cuts = Rules.sandCuts(along, route.map(([x, z]) => Math.hypot(tx - x, tz - z)),
+      CFG.MAX_SPEED * upgradeFx.speed, CFG.OFFROAD_SPEED * upgradeFx.grip);
+    // le rectangle du taxi tous les 2 m le long du tronçon ne touche ni bâtiment ni eau (même test que la conduite)
+    const clear = ([ax, az]) => {
+      const d = Math.hypot(tx - ax, tz - az), h = Math.atan2(tx - ax, tz - az);
+      for (let s = 0; s < d; s += 2) if (city.hitsCollider(ax + (tx - ax) * s / d, az + (tz - az) * s / d, h, taxi.halfW, taxi.halfL)) return false;
+      return true;
+    };
+    // shortcut: 4 candidates at most per update (every 0.25 s) to bound the cost; raise it if good shortcuts are missed
+    const i = cuts.slice(0, 4).find(i => clear(route[i]));
+    if (i === undefined) return;
+    route.splice(i + 1, route.length - i - 2);
+    route.sand = true;
   },
 
   draw(dt) {
@@ -1702,12 +1726,18 @@ const minimap = {
     g.strokeStyle = this.color; g.globalAlpha = 0.6; g.lineWidth = 1.5; g.stroke(); g.globalAlpha = 1;
   },
 
+  // par les rues en trait plein, le tronçon de sable (Raccourcis sable) en tirets
   drawRoutes(g, toScreen) {
-    g.lineCap = g.lineJoin = 'round';
-    g.beginPath();
-    for (const route of this.routes) route.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
-    g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
-    g.strokeStyle = this.color; g.lineWidth = 3.5; g.stroke();
+    const stroke = (pts, dash) => {
+      g.beginPath();
+      for (const route of pts) route.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
+      g.setLineDash(dash); g.lineCap = dash.length ? 'butt' : 'round'; g.lineJoin = 'round';
+      g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
+      g.strokeStyle = this.color; g.lineWidth = 3.5; g.stroke();
+    };
+    stroke(this.routes.map(r => r.sand ? r.slice(0, -1) : r), []);
+    stroke(this.routes.filter(r => r.sand).map(r => r.slice(-2)), [7, 5]);
+    g.setLineDash([]);
   },
 
   // badge d'un Group (#12) : nombre de Clients, couleur du Tier ; full : taxi plein, badge barré de rouge

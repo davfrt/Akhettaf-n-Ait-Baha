@@ -169,6 +169,7 @@ var Rules = {
     horn: { name: 'Klaxon', levels: [{ name: 'Klaxon', cost: 250 }] },
     // requires : id d'un autre Upgrade dont il faut au moins le niveau 1 (Rules.buyUpgrade)
     traffic: { name: 'Trafic', requires: 'nav', levels: [{ name: 'Voitures sur la minimap', cost: 200 }] },
+    sand: { name: 'Raccourcis sable', requires: 'nav', levels: [{ name: 'GPS hors route', cost: 350 }] },
   },
 
   // Klaxon (#14) : utilisable une fois acheté (level > 0) et rechargé
@@ -197,6 +198,7 @@ var Rules = {
       shiny: at('dispatch', [1, 1.5, 2]),
       seats: at('seats', [1, 2, 3]),
       traffic: at('traffic', [false, true]),
+      sand: at('sand', [false, true]),
     };
   },
 
@@ -234,6 +236,14 @@ var Rules = {
 
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
   navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },
+
+  // Raccourcis sable (#22) : tracé GPS de points [départ, …, cible] ; along[i] = mètres de route du départ au point i,
+  // straight[i] = mètres à vol d'oiseau du point i à la cible. -> indices des points d'où couper par le sable jusqu'à
+  // la cible (à sandV m/s) est plus rapide que la route (à roadV m/s), le plus rapide d'abord ; [] : garder la route
+  sandCuts(along, straight, roadV, sandV) {
+    const road = along[along.length - 1] / roadV, t = i => along[i] / roadV + straight[i] / sandV;
+    return along.slice(0, -1).map((_, i) => i).filter(i => t(i) < road).sort((a, b) => t(a) - t(b));
+  },
 
   // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Upgrade requis manquant,
   // Bank ou Stars insuffisantes)

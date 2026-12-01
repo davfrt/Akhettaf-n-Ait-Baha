@@ -154,7 +154,7 @@ var Rules = {
   },
 
   // catalogue des Upgrades (ordre = ordre d'affichage au Garage) : save.upgrades[id] = nombre de niveaux achetés.
-  // Chaque niveau : nom affiché, prix en $ de Bank, Stars dépensées (niveaux du haut). Prix à régler en jouant.
+  // Chaque niveau : nom affiché, prix en $ (argent en poche, au Garage), Stars dépensées (niveaux du haut). Prix à régler en jouant.
   // Effets : upgradeEffects ci-dessous ; nav : #8 ; seats : Carpool (#11) ; dispatch : clients/shiny ci-dessous.
   UPGRADES: {
     nav: { name: 'Navigation', levels: [{ name: 'GPS', cost: 150 }, { name: 'Flèche', cost: 400, stars: 3 }] },
@@ -232,11 +232,12 @@ var Rules = {
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
   navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },
 
-  // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Bank ou Stars insuffisantes)
-  buyUpgrade(save, id) {
+  // achat du niveau suivant d'un Upgrade, au Garage pendant un Run, payé avec l'argent en poche (cash) ; les Stars viennent
+  // de la sauvegarde -> { save, cash }, ou null (inconnu, au max, argent ou Stars insuffisants)
+  buyUpgrade(save, id, cash) {
     const u = Rules.UPGRADES[id], have = save.upgrades[id] || 0, lv = u && u.levels[have];
-    if (!lv || save.bank < lv.cost || save.stars < (lv.stars || 0)) return null;
-    return { ...save, bank: save.bank - lv.cost, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } };
+    if (!lv || cash < lv.cost || save.stars < (lv.stars || 0)) return null;
+    return { save: { ...save, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } }, cash: cash - lv.cost };
   },
 };
 if (typeof module !== 'undefined') module.exports = Rules;

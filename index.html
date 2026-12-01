@@ -94,7 +94,7 @@
   @media (max-width:500px) { #titleScreen .keys { display:none; } } /* téléphone : pas de clavier */
   @media (max-height:760px) { #titleScreen .card { padding:18px 24px; } #titleScreen .sub { margin:4px 0 12px; } }
   .error { color:var(--red); font-size:14px; margin-top:12px; display:none; }
-  /* Garage : réparations + Upgrades (aussi sur l'écran de fin) */
+  /* Garage : réparations + Upgrades, payés avec l'argent en poche pendant un Run */
   .shop { text-align:left; margin:0 0 16px; }
   .shop h3 { font-size:16px; margin:12px 0 6px; color:var(--yellow); }
   .shop .row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px;
@@ -185,7 +185,7 @@
 <div id="garageScreen" class="screen">
   <div class="card">
     <h2>🔧 Garage</h2>
-    <p class="sub">Les réparations se paient avec l'argent de la course : <b id="garageMoney">0 $</b></p>
+    <p class="sub">Réparations et améliorations se paient avec l'argent en poche : <b id="garageMoney">0 $</b></p>
     <div class="shop"><h3>Réparations</h3><div id="repairList"></div><h3>Améliorations</h3><div id="garageShop"></div></div>
     <button id="garageLeave">Repartir</button>
   </div>
@@ -203,7 +203,6 @@
       <div><b id="endBank">0 $</b>Banque</div>
     </div>
     <div class="newbest" id="newBest">🏆 Nouveau record !</div>
-    <div class="shop"><h3>Améliorations</h3><div id="endShop"></div></div>
     <button id="replayBtn">Rejouer</button>
   </div>
 </div>
@@ -1876,7 +1875,6 @@ function showEnd() {
   $('endBank').textContent = `${save.bank} $`;
   $('newBest').style.display = isNew && game.money > 0 ? 'block' : 'none';
   showSave();
-  renderShop($('endShop'));
   showScreen('endScreen');
 }
 
@@ -1928,28 +1926,28 @@ function renderGarage() {
   }).join('');
   renderShop($('garageShop'));
 }
-// liste des Upgrades (Garage et écran de fin) : payés avec la Bank, Stars en plus pour les niveaux du haut
+// liste des Upgrades du Garage : payés avec l'argent en poche, Stars en plus pour les niveaux du haut ; gardés pour les Runs suivants
 function renderShop(el) {
-  el.innerHTML = `<div class="row"><span>Banque : <b>${save.bank} $</b></span><span>⭐ ${save.stars}</span></div>`
+  el.innerHTML = `<div class="row"><span>En poche : <b>${game.money} $</b></span><span>⭐ ${save.stars}</span></div>`
     + Object.entries(Rules.UPGRADES).map(([id, u]) => {
       const have = save.upgrades[id] || 0, lv = u.levels[have];
       return `<div class="row"><span>${u.name} <small>${have}/${u.levels.length}</small></span>` + (lv
-        ? `<button data-buy="${id}" ${Rules.buyUpgrade(save, id) ? '' : 'disabled'}>${lv.name} · ${lv.cost} $${lv.stars ? ` + ${lv.stars} ⭐` : ''}</button>`
+        ? `<button data-buy="${id}" ${Rules.buyUpgrade(save, id, game.money) ? '' : 'disabled'}>${lv.name} · ${lv.cost} $${lv.stars ? ` + ${lv.stars} ⭐` : ''}</button>`
         : '<b>Max</b>') + '</div>';
     }).join('');
 }
 $('garageLeave').onclick = leaveGarage;
 addEventListener('click', e => {
   const b = e.target.closest('.shop button');
-  if (!b) return;
+  if (!b || game.state !== 'garage') return;
   if (b.dataset.buy) {
-    const s = Rules.buyUpgrade(save, b.dataset.buy);
-    if (s) { save = s; upgradeFx = Rules.upgradeEffects(save.upgrades); storeSave(save); showSave(); $('endBank').textContent = `${save.bank} $`; }
-  } else if (b.dataset.repair && game.state === 'garage') {
+    const r = Rules.buyUpgrade(save, b.dataset.buy, game.money);
+    if (r) { ({ save, cash: game.money } = r); upgradeFx = Rules.upgradeEffects(save.upgrades); storeSave(save); showSave(); }
+  } else if (b.dataset.repair) {
     ({ damage: game.damage, money: game.money } = Rules.repair(game.damage, b.dataset.repair, game.money, upgradeFx.repair));
     renderDamage();
   }
-  if (game.state === 'garage') renderGarage(); else renderShop($('endShop'));
+  renderGarage();
 });
 
 $('playBtn').onclick = startGame;

@@ -10,6 +10,12 @@ var Rules = {
   },
   // temps alloué à une course (s) : distance par les rues / 8 m/s + 2 s par virage, × Tier, × resserrement du Run
   rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / 8 + turns * 2) * tierFactor * tightening; },
+  // secondes ajoutées au Ride time (avant Tier et resserrement) selon l'écart entre le cap du taxi à la montée et la
+  // direction du premier tronçon : demi-tour (> 135°) +6 s, de travers (45° à 135°) +3 s, dans le bon sens 0
+  headingBonus(taxiHeading, legHeading) {
+    const d = Math.abs(Math.atan2(Math.sin(taxiHeading - legHeading), Math.cos(taxiHeading - legHeading)));
+    return d > Math.PI * 3 / 4 ? 6 : d >= Math.PI / 4 ? 3 : 0;
+  },
   // resserrement du chrono au fil du Run : 1 pendant les 5 premières courses, puis −1 % par course terminée, plancher 0,7
   runTightening(rides) { return Math.max(0.7, 1 - Math.max(0, rides - 5) / 100); },
   // nœuds du plus court chemin, de la source à `end`, depuis le tableau `prev` de Dijkstra (-1 = source)

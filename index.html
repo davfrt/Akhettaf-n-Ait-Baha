@@ -1268,14 +1268,15 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const TIER_COLOR = { green: '#3ddc84', yellow: '#ffd23f', red: '#ff4d4d', shiny: '#e46bff' };
 
 // trajet de `a` à `b` par les rues (dA, prevA : dijkstra(G, a.links, prevA)) : l'arête de A, les nœuds de Dijkstra,
-// l'arête de B (virages comptés une fois par course) -> { path, turns, route } (route : pour la grande carte)
+// l'arête de B (virages comptés une fois par course) -> { path, turns, route, dir } (route : pour la grande carte ;
+// dir : cap du premier tronçon depuis A, spot.heading va de links[0] vers links[1])
 function legInfo(a, b, dA, prevA) {
   const G = city.graph, xz = v => [G.x[v], G.z[v]];
   const [end, other] = dA[b.links[0][0]] + b.links[0][1] <= dA[b.links[1][0]] + b.links[1][1] ? [b.links[0][0], b.links[1][0]] : [b.links[1][0], b.links[0][0]];
   const nodes = Rules.routeNodes(prevA, end);
   const start = a.links[0][0] === nodes[0] ? a.links[1][0] : a.links[0][0];
   return { path: spotDist(dA, b), turns: Rules.countTurns([start, ...nodes, other].map(xz)),
-    route: [[a.zone.x, a.zone.z], ...nodes.map(xz), [b.zone.x, b.zone.z]] };
+    route: [[a.zone.x, a.zone.z], ...nodes.map(xz), [b.zone.x, b.zone.z]], dir: a.heading + (nodes[0] === a.links[1][0] ? 0 : Math.PI) };
 }
 
 // Le chrono et le Fare de chaque course = distance par les rues + virages (Rules.rideTime / Rules.fare)
@@ -1314,8 +1315,8 @@ function planRide(at) {
     const dA = dijkstra(G, a.links, prevA.fill(-1));
     const ok = b => b !== a && !(at && at.taken.includes(b)) && isFinite(spotDist(dA, b)) && flat(a.zone, b.zone) >= 60 && spotDist(dA, b) <= CFG.MAX_TRIP;
     const mk = (b, place = null) => {
-      const { path, turns, route } = legInfo(a, b, dA, prevA);
-      return { a, b, place, toA: d1, straight: flat(a.zone, b.zone), path, turns, time: timeFor(path, turns), route, tier, color };
+      const { path, turns, route, dir } = legInfo(a, b, dA, prevA);
+      return { a, b, place, toA: d1, straight: flat(a.zone, b.zone), path, turns, time: timeFor(path, turns), route, dir, tier, color };
     };
     if (wantPlace) {
       const places = shuffle(city.destinations.filter(d => ok(d.spot)));
@@ -1331,7 +1332,7 @@ function planRide(at) {
   const a = pickups[0] || spots[0], b = spots.find(s => flat(s.zone, a.zone) > 60) || spots[1];
   const straight = flat(a.zone, b.zone);   // pas de chemin connu : on compte large (2 × vol d'oiseau, sans virage)
   return { a, b, straight, path: 2 * straight, turns: 0, time: timeFor(2 * straight, 0),
-    route: [[a.zone.x, a.zone.z], [b.zone.x, b.zone.z]], tier, color };
+    route: [[a.zone.x, a.zone.z], [b.zone.x, b.zone.z]], dir: Math.atan2(b.zone.x - a.zone.x, b.zone.z - a.zone.z), tier, color };
 }
 
 // un Client de plus attend sur la carte, jusqu'à ce qu'on le prenne ; c'est un des piétons (§5), qui rejoint la zone à pied
@@ -1379,10 +1380,14 @@ function spawnClients(dt) {
 
 // montée d'un Client seul ou de tout son Group
 function onBoard(r) {
+  // taxi mal orienté à la montée (Rules.headingBonus) : secondes en plus pour tout le Group, × Tier et resserrement ;
+  // premier tronçon = celui du premier déposé (barre la plus courte)
+  const lead = groupOf(r).reduce((x, m) => (m.time < x.time ? m : x));
+  const bonus = Rules.headingBonus(taxi.heading, lead.dir) * Rules.TIERS[r.tier].time * Rules.runTightening(game.rides);
   for (const m of groupOf(r)) {
     game.waiting.splice(game.waiting.indexOf(m), 1);
     game.aboard.push(m);
-    m.timeAllot = m.timeLeft = m.time;   // barre pleine (trajet de ce Client, groupTimes pour un Group), elle file à partir de la montée
+    m.timeAllot = m.timeLeft = Math.round(m.time + bonus);   // barre pleine (trajet de ce Client, groupTimes pour un Group), elle file à partir de la montée
     if (m.client) peds.board(m.client);
     m.destMarker = freeDestMarker();
     placeMarker(m.destMarker, m.b.zone.x, m.b.zone.z);

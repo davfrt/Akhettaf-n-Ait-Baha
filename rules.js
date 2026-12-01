@@ -122,6 +122,9 @@ var Rules = {
     engine: { name: 'Moteur', levels: [{ name: 'Niveau 1', cost: 200 }, { name: 'Niveau 2', cost: 500 }, { name: 'Niveau 3', cost: 1000, stars: 5 }] },
   },
 
+  // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
+  navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },
+
   // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Bank ou Stars insuffisantes)
   buyUpgrade(save, id) {
     const u = Rules.UPGRADES[id], have = save.upgrades[id] || 0, lv = u && u.levels[have];

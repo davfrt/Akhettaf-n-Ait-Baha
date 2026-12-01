@@ -1360,7 +1360,7 @@ function updateRide(dt) {
   ui.hintFill.style.width = `${Math.min(1, game.hold / need) * 100}%`;
   if (game.hold >= need) { game.phase === 'pickup' ? onBoard() : onDropoff(); return; }
 
-  arrow.visible = true;
+  arrow.visible = Rules.navAids(save.upgrades.nav).arrow;
   arrow.position.set(taxi.pos.x, taxi.root.position.y + 3.3 + Math.sin(performance.now() / 200) * 0.15, taxi.pos.z);
   arrow.rotation.y = Math.atan2(target.x - taxi.pos.x, target.z - taxi.pos.z);
 
@@ -1423,7 +1423,7 @@ function updateHUD() {
    ============================================================ */
 const minimap = {
   cv: $('minimap'), ctx: null, base: null, S: 2, // S : pixels de la carte de fond par mètre
-  viewR: 120, target: null, color: '#3ddc84', kind: 'pickup', dist: null, prev: null, route: [], routeT: 0,
+  viewR: 120, target: null, color: '#3ddc84', kind: 'pickup', legs: [], routes: [], routeT: 0,
 
   // carte de fond dessinée une seule fois : sol, eau, bâtiments, routes
   init(data) {
@@ -1457,29 +1457,40 @@ const minimap = {
 
   // nouvelle cible : distances de toutes les intersections vers elle (une seule fois par phase)
   setTarget(spot, kind) {
-    const G = city.graph;
     this.target = spot.zone; this.kind = kind;
     this.color = kind === 'pickup' ? '#3ddc84' : '#ffcc1f';
-    this.prev = new Int32Array(G.x.length).fill(-1);
-    this.dist = dijkstra(G, spot.links, this.prev);
-    this.links = new Set(spot.links.map(l => l[0]));
+    this.setStops([spot]);
+  },
+
+  // arrêts du tracé GPS dans l'ordre de dépose (#11 : plusieurs Clients à bord -> numéros 1, 2, 3)
+  setStops(spots) {
+    const G = city.graph;
+    this.legs = spots.map(spot => {
+      const prev = new Int32Array(G.x.length).fill(-1);
+      return { zone: spot.zone, prev, dist: dijkstra(G, spot.links, prev), links: new Set(spot.links.map(l => l[0])) };
+    });
     this.routeT = 0;
   },
 
-  // tracé GPS : taxi -> intersection la plus favorable -> ... -> cible
+  // tracé GPS : taxi -> arrêt 1 -> arrêt 2 ..., chaque tronçon par l'intersection la plus favorable
   updateRoute() {
-    const G = city.graph, T = this.target, route = [[taxi.pos.x, taxi.pos.z]];
-    const nr = city.nearestRoad(taxi.pos.x, taxi.pos.z, 30);
-    if (nr && !(this.links.has(nr.seg.na) && this.links.has(nr.seg.nb))) {
+    let from = [taxi.pos.x, taxi.pos.z];
+    this.routes = this.legs.map(leg => { const r = this.legRoute(from, leg); from = r[r.length - 1]; return r; });
+  },
+
+  legRoute([x, z], leg) {
+    const G = city.graph, T = leg.zone, route = [[x, z]];
+    const nr = city.nearestRoad(x, z, 30);
+    if (nr && !(leg.links.has(nr.seg.na) && leg.links.has(nr.seg.nb))) {
       let best = -1, bd = Infinity;
       for (const n of [nr.seg.na, nr.seg.nb]) {
-        const d = this.dist[n] + Math.hypot(G.x[n] - taxi.pos.x, G.z[n] - taxi.pos.z);
+        const d = leg.dist[n] + Math.hypot(G.x[n] - x, G.z[n] - z);
         if (d < bd) { bd = d; best = n; }
       }
-      for (let n = best, guard = 0; n >= 0 && isFinite(bd) && guard < 5000; n = this.prev[n], guard++) route.push([G.x[n], G.z[n]]);
+      for (let n = best, guard = 0; n >= 0 && isFinite(bd) && guard < 5000; n = leg.prev[n], guard++) route.push([G.x[n], G.z[n]]);
     }
     route.push([T.x, T.z]);
-    this.route = route;
+    return route;
   },
 
   draw(dt) {
@@ -1488,8 +1499,9 @@ const minimap = {
     if (!size) return;
     if (cv.width !== Math.round(size * dpr)) { cv.width = cv.height = Math.round(size * dpr); this.ctx = cv.getContext('2d'); }
     const g = this.ctx, R = size / 2;
+    const showRoute = Rules.navAids(save.upgrades.nav).route;
     this.routeT -= dt;
-    if (this.routeT <= 0) { this.updateRoute(); this.routeT = 0.25; }
+    if (showRoute && this.routeT <= 0) { this.updateRoute(); this.routeT = 0.25; }
 
     // zoom : on voit plus loin quand on roule vite
     this.viewR += (100 + Math.abs(taxi.speed) * 5 - this.viewR) * Math.min(1, dt * 2);
@@ -1510,12 +1522,8 @@ const minimap = {
     g.drawImage(this.base, 0, 0);
     g.restore();
 
-    // tracé GPS
-    g.lineCap = g.lineJoin = 'round';
-    g.beginPath();
-    this.route.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
-    g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
-    g.strokeStyle = this.color; g.lineWidth = 3.5; g.stroke();
+    // tracé GPS (Upgrade nav), numéro d'ordre de dépose au bout de chaque tronçon s'il y a plusieurs arrêts
+    if (showRoute) this.drawRoutes(g, toScreen);
 
     // autres voitures : petits points
     g.fillStyle = '#d6d9de'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1;
@@ -1561,6 +1569,21 @@ const minimap = {
     g.strokeStyle = 'rgba(15,17,22,.9)'; g.lineWidth = 4; g.stroke();
     g.beginPath(); g.arc(R, R, R - 4.5, 0, Math.PI * 2);
     g.strokeStyle = this.color; g.globalAlpha = 0.6; g.lineWidth = 1.5; g.stroke(); g.globalAlpha = 1;
+  },
+
+  drawRoutes(g, toScreen) {
+    g.lineCap = g.lineJoin = 'round';
+    g.beginPath();
+    for (const route of this.routes) route.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
+    g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
+    g.strokeStyle = this.color; g.lineWidth = 3.5; g.stroke();
+    if (this.routes.length < 2) return;
+    g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    this.routes.forEach((route, i) => {
+      const [sx, sy] = toScreen(...route[route.length - 1]);
+      g.fillStyle = '#1b1d24'; g.beginPath(); g.arc(sx, sy - 14, 7, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.fillText(i + 1, sx, sy - 13);
+    });
   },
 
   drawBlip(g, x, y, r) {

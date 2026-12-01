@@ -205,14 +205,13 @@ def extract_roads(f: Frame, osm: dict) -> list[dict]:
 
 
 def storeys_from_area(a: float, rng) -> int:
+    """Niveaux (rez-de-chaussée compris). À Aït Baha les maisons sont en moyenne en R+2 (3 niveaux)."""
     u = rng.random()
-    if a < 50:
-        return 1
-    if a < 150:
-        return 1 if u < 0.4 else 2
-    if a < 400:
-        return 2 if u < 0.6 else 3
-    return 1 if u < 0.5 else 2
+    if a < 50:                                   # annexes, boutiques isolées
+        return 1 if u < 0.5 else 2
+    if a < 400:                                  # maisons de ville : R+1 20 %, R+2 60 %, R+3 20 %
+        return 2 if u < 0.2 else 3 if u < 0.8 else 4
+    return 2 if u < 0.5 else 3                   # grands bâtiments (entrepôts, équipements)
 
 
 def building_height(tags: dict, area: float, bid: str) -> float:

@@ -80,7 +80,7 @@ Zone de 1,4 km × 1,2 km (bbox S 30.06492, W -9.16189, N 30.07565, E -9.14734), 
 | Rues, pont, oued, sols, lieux | OpenStreetMap | Réel |
 | Relief | Copernicus DEM GLO-30, lissé, grille 5 m | Réel (534–667 m) |
 | Bâtiments | 6 bâtiments OSM + **1 829 générés** le long des rues | **Approximé** : aucune source libre d'empreintes satellite ne couvre Aït Baha |
-| Hauteurs des bâtiments | Heuristique selon la surface (1 à 3 étages) | Approximé |
+| Hauteurs des bâtiments | R+2 en moyenne, comme à Aït Baha (R+1 20 %, R+2 60 %, R+3 20 %, annexes en R+0/R+1) | Approximé |
 | Arbres | Semés dans les champs et le long de l'oued | Approximé |
 | Façades, toits, minaret | 12 textures générées avec Higgsfield (style Anti-Atlas occidental) | Généré |
 | Revêtements | Route principale (2,7 km), rues goudronnées (15,0 km), pistes (1,7 km), carrefours, trottoirs : 6 textures Higgsfield, classe déduite d'OSM (type, `surface`, position en ville) | Généré, classement approximé |

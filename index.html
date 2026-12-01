@@ -15,12 +15,15 @@
   body.playing .hud { display:block; }
   #status { top:16px; left:16px; background:var(--panel); padding:10px 14px; border-radius:10px; font-size:16px; line-height:1.35; max-width:min(42vw, 340px); }
   #status small { display:block; font-weight:500; opacity:.85; font-size:13px; }
-  #timerBox { top:12px; left:50%; transform:translateX(-50%); text-align:center; }
-  #timer { font-size:44px; font-variant-numeric:tabular-nums; }
-  #timer.low { color:var(--red); }
-  #timerBar { width:220px; height:8px; background:rgba(0,0,0,.35); border-radius:4px; overflow:hidden; margin:2px auto 0; }
-  #timerFill { height:100%; background:var(--yellow); width:100%; }
-  #timer.low + #timerBar #timerFill { background:var(--red); }
+  /* une barre de temps par Client à bord (Carpool) : pastille Tier + numéro d'arrêt, secondes, barre */
+  #timerBox { top:12px; left:50%; transform:translateX(-50%); }
+  #timerBox .t { display:flex; align-items:center; gap:6px; font-size:30px; line-height:1.15; font-variant-numeric:tabular-nums; }
+  #timerBox .t b { min-width:22px; height:22px; border-radius:11px; font-size:14px; line-height:22px; text-align:center; color:var(--ink); text-shadow:none; }
+  #timerBox .t span { min-width:2.4em; text-align:right; }
+  #timerBox .bar { width:min(200px, 26vw); height:8px; background:rgba(0,0,0,.35); border-radius:4px; overflow:hidden; }
+  #timerBox .bar i { display:block; height:100%; background:var(--yellow); }
+  #timerBox .t.low { color:var(--red); }
+  #timerBox .t.low i { background:var(--red); }
   #money { top:16px; right:16px; background:var(--panel); padding:10px 16px; border-radius:10px; font-size:26px; color:var(--yellow); text-align:right; }
   #money small { display:block; font-size:13px; color:#fff; opacity:.85; font-weight:500; }
   #speed { bottom:22px; right:16px; background:var(--panel); padding:8px 14px; border-radius:10px; font-size:28px; font-variant-numeric:tabular-nums; text-align:right; }
@@ -113,7 +116,7 @@
 
 <!-- HUD -->
 <div id="status" class="hud">Cherche un client<small>—</small></div>
-<div id="timerBox" class="hud"><div id="timer">60.0</div><div id="timerBar"><div id="timerFill"></div></div></div>
+<div id="timerBox" class="hud"></div>
 <div id="money" class="hud">0 $<small>0 course</small></div>
 <div id="speed" class="hud">0 <span>km/h</span></div>
 <div id="damage" class="hud" aria-label="Dégâts du taxi"><div class="car"><i data-part="engine"></i><i data-part="steering"></i><i data-part="body"></i><i data-part="steering"></i><i data-part="brakes"></i></div></div>
@@ -1231,7 +1234,8 @@ function placeMarker(m, x, z) {
 }
 const pickupMarkers = [makeMarker(0x3ddc84)];   // une zone verte par Client en attente (cachée = libre)
 const freePickupMarker = () => pickupMarkers.find(m => !m.visible) || pickupMarkers[pickupMarkers.push(makeMarker(0x3ddc84)) - 1];
-const destMarker = makeMarker(0xffcc1f);
+const destMarkers = [makeMarker(0xffcc1f)];   // une zone jaune par Client à bord
+const freeDestMarker = () => destMarkers.find(m => !m.visible) || destMarkers[destMarkers.push(makeMarker(0xffcc1f)) - 1];
 const garageMarker = makeMarker(0x3f88c5);
 
 const arrowShape = new THREE.Shape();
@@ -1248,8 +1252,7 @@ const game = {
   money: 0, rides: 0,
   waiting: [],   // Clients en attente sur la carte (2 à 8), chacun une course de planRide
   spawnIn: 0,    // s avant le prochain Client en attente (Rules.clientSpawnDelay)
-  ride: null,    // le Client à bord (null : aucun, on va en chercher un)
-  timeLeft: 0, timeAllot: 0,
+  aboard: [],    // Clients à bord (Carpool, jusqu'à upgradeFx.seats), le plus pressé d'abord ; chacun a sa barre timeLeft/timeAllot
   hold: 0, dying: 0, shake: 0, reason: '', overAt: 0,
   damage: null, // Damage par Part, en % (0 = neuf, 100 = fin du Run) ; remis à neuf par startGame
 };
@@ -1341,75 +1344,94 @@ function onBoard(r) {
   game.waiting.splice(game.waiting.indexOf(r), 1);
   // moins de 2 en attente : remplacé tout de suite ; on quitte les 8 : le compte à rebours reprend
   game.spawnIn = Math.min(game.spawnIn, Rules.clientSpawnDelay(game.waiting.length, Math.random(), upgradeFx.clients));
-  game.ride = r;
-  game.timeAllot = game.timeLeft = r.time;   // barre pleine, elle file à partir de la montée
+  game.aboard.push(r);
+  r.timeAllot = r.timeLeft = r.time;   // barre pleine (trajet direct de ce Client), elle file à partir de la montée
   game.hold = 0;
   if (r.client) peds.board(r.client);
   r.marker.visible = false;
-  placeMarker(destMarker, r.b.zone.x, r.b.zone.z);
-  minimap.setTarget(r.b, 'dropoff');
+  r.destMarker = freeDestMarker();
+  placeMarker(r.destMarker, r.b.zone.x, r.b.zone.z);
+  updateStops();
   flash('#3ddc84', 0.25);
 }
 
-function onDropoff() {
-  const fare = Rules.fare(game.ride.path, game.ride.turns, Rules.TIERS[game.ride.tier].fare);
-  const tip = Rules.tip(fare, game.timeLeft, game.timeAllot, upgradeFx.comfort);
+// ordre des arrêts : le Client le plus pressé d'abord (barre n° 1 = arrêt n° 1 sur la minimap, cible de la flèche) ;
+// une barre de temps par Client à bord sur le HUD (aucune tant que le taxi est vide), remplie par updateHUD
+function updateStops() {
+  game.aboard.sort((p, q) => p.timeLeft - q.timeLeft);
+  minimap.setTarget(game.aboard.map(r => r.b));
+  ui.timerBox.innerHTML = game.aboard.map((r, i) => `<div class="t"><b style="background:${r.color}">${i + 1}</b><span></span><div class="bar"><i></i></div></div>`).join('');
+}
+
+function onDropoff(r) {
+  game.aboard.splice(game.aboard.indexOf(r), 1);
+  const others = game.aboard.length;   // Carpool : d'autres Clients restent à bord
+  const fare = Rules.carpoolFare(Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare), others);
+  const tip = Rules.tip(fare, r.timeLeft, r.timeAllot, upgradeFx.comfort);
+  const stars = Rules.carpoolStars(r.tier, others);
+  for (const o of game.aboard) o.timeLeft = Rules.carpoolRefill(o.timeLeft, o.timeAllot);
+  if (stars) { save = { ...save, stars: save.stars + stars }; storeSave(save); }   // Stars gardées tout de suite, comme acquises
   game.money += fare + tip;
   game.rides++;
-  const where = game.ride.place ? `Arrivé : ${esc(game.ride.place.name)}` : '';
-  floatText(`+${fare + tip} $`, [where, tip ? `+${tip} $ de pourboire` : ''].filter(Boolean).join('<br>'));
+  const where = r.place ? `Arrivé : ${esc(r.place.name)}` : '';
+  floatText(`+${fare + tip} $`, [where, tip ? `+${tip} $ de pourboire` : '',
+    others ? `Covoiturage ×${String(1 + 0.5 * others).replace('.', ',')} · +${stars} ⭐` : ''].filter(Boolean).join('<br>'));
   flash('#3ddc84', 0.35);
-  if (game.ride.client) peds.release(game.ride.client, game.ride.place);
-  game.ride = null;
+  if (r.client) peds.release(r.client, r.place);
   game.hold = 0;
-  destMarker.visible = false;
-  minimap.setTarget(null);
+  r.destMarker.visible = false;
+  updateStops();
 }
 
 function updateRide(dt) {
   spawnClients(dt);
-  const r = game.ride;   // à bord ; sinon on prend le Client en attente de son choix en s'arrêtant à côté
-  game.timeLeft = Rules.tickRideTime(game.timeLeft, dt, !!r);
-  if (r && game.timeLeft <= 0) { gameOver('time'); return; }
+  for (const r of game.aboard) r.timeLeft = Rules.tickRideTime(r.timeLeft, dt, true);
+  if (game.aboard.some(r => r.timeLeft <= 0)) { gameOver('time'); return; }
 
+  // arrêt le plus proche : la destination d'un Client à bord, ou un Client en attente s'il reste une place
   const dTo = z => Math.hypot(z.x - taxi.pos.x, z.z - taxi.pos.z);
-  const near = r || game.waiting.reduce((p, q) => dTo(q.a.zone) < dTo(p.a.zone) ? q : p);
-  const target = r ? r.b.zone : near.a.zone;
+  const stops = game.aboard.map(r => ({ r, zone: r.b.zone, drop: true }));
+  if (Rules.seatFree(game.aboard.length, upgradeFx.seats)) for (const r of game.waiting) stops.push({ r, zone: r.a.zone, drop: false });
+  const { r, zone: target, drop } = stops.reduce((p, q) => dTo(q.zone) < dTo(p.zone) ? q : p);
   const dist = dTo(target);
   const inZone = dist < CFG.ZONE_R;
   const stopped = Math.abs(taxi.speed) < CFG.STOP_SPEED;
-  const need = r ? CFG.DROP_TIME : CFG.BOARD_TIME;
+  const need = drop ? CFG.DROP_TIME : CFG.BOARD_TIME;
 
   // le piéton-client doit être arrivé au bord du trottoir avant de monter (s'il marche encore, il se presse)
-  const cl = near.client, name = cl ? esc(cl.name) : 'Le client';
-  const ready = r || !cl || cl.role === 'waiting';
-  if (cl && !r && inZone && stopped && !ready) cl.hurry = true;
+  const cl = r.client, name = cl ? esc(cl.name) : 'Le client';
+  const ready = drop || !cl || cl.role === 'waiting';
+  if (cl && !drop && inZone && stopped && !ready) cl.hurry = true;
   if (inZone && stopped && ready) game.hold += dt; else game.hold = 0;
   ui.hint.style.visibility = inZone ? 'visible' : 'hidden';
   ui.hintText.textContent = !stopped ? 'Arrête-toi dans la zone !' : !ready ? `${name} arrive…`
-    : (r ? `${name} descend…` : `${name} monte…`);
+    : (drop ? `${name} descend…` : `${name} monte…`);
   ui.hintFill.style.width = `${Math.min(1, game.hold / need) * 100}%`;
-  if (game.hold >= need) { r ? onDropoff() : onBoard(near); return; }
+  if (game.hold >= need) { drop ? onDropoff(r) : onBoard(r); return; }
 
-  arrow.visible = !!r && Rules.navAids(save.upgrades.nav).arrow;   // rien à viser tant qu'on n'a pas choisi de Client
+  // flèche et texte : vers l'arrêt n° 1 (le plus pressé) ; rien à viser tant qu'aucun Client n'est à bord
+  const first = game.aboard[0], fz = first ? first.b.zone : target, fd = dTo(fz);
+  arrow.visible = !!first && Rules.navAids(save.upgrades.nav).arrow;
   arrow.position.set(taxi.pos.x, taxi.root.position.y + 3.3 + Math.sin(performance.now() / 200) * 0.15, taxi.pos.z);
-  arrow.rotation.y = Math.atan2(target.x - taxi.pos.x, target.z - taxi.pos.z);
+  arrow.rotation.y = Math.atan2(fz.x - taxi.pos.x, fz.z - taxi.pos.z);
 
-  const place = near.place;
-  ui.status.innerHTML = !r
+  const free = upgradeFx.seats - game.aboard.length;
+  const more = first && free ? ` · ${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''}` : '';
+  const fn = first && first.client ? esc(first.client.name) : '', place = first && first.place;
+  ui.status.innerHTML = !first
     ? `Choisis un client<small>${game.waiting.length} en attente · le plus proche à ${Math.round(dist)} m · M : carte</small>`
-    : cl
-      ? `Client : ${name} → ${place ? esc(place.name) : `${Math.round(r.straight)} m`}<small>Destination à ${Math.round(dist)} m · zone jaune</small>`
+    : fn
+      ? `Client : ${fn} → ${place ? esc(place.name) : `${Math.round(first.straight)} m`}<small>Destination à ${Math.round(fd)} m · zone jaune${more}</small>`
       : place
-        ? `Destination : ${esc(place.name)}<small>${Math.round(dist)} m · zone jaune</small>`
-        : `Course : ${Math.round(r.straight)} m<small>Destination à ${Math.round(dist)} m · zone jaune</small>`;
+        ? `Destination : ${esc(place.name)}<small>${Math.round(fd)} m · zone jaune${more}</small>`
+        : `Course : ${Math.round(first.straight)} m<small>Destination à ${Math.round(fd)} m · zone jaune${more}</small>`;
 }
 
 /* ============================================================
    HUD & écrans
    ============================================================ */
 const ui = {
-  status: $('status'), timerBox: $('timerBox'), timer: $('timer'), timerFill: $('timerFill'), money: $('money'), speed: $('speed'),
+  status: $('status'), timerBox: $('timerBox'), money: $('money'), speed: $('speed'),
   hint: $('hint'), hintText: $('hintText'), hintFill: $('hintFill'), flash: $('flash'),
   damageParts: document.querySelectorAll('#damage [data-part]'), horn: $('horn'),
 };
@@ -1439,10 +1461,12 @@ function floatText(main, sub, cls = '') {
   setTimeout(() => d.remove(), 1600);
 }
 function updateHUD() {
-  ui.timerBox.style.visibility = game.ride ? '' : 'hidden';   // pas de chrono tant qu'aucun Client n'est à bord
-  ui.timer.textContent = game.timeLeft.toFixed(1);
-  ui.timer.classList.toggle('low', game.timeLeft < 10);
-  ui.timerFill.style.width = `${(game.timeLeft / game.timeAllot) * 100}%`;
+  game.aboard.forEach((r, i) => {   // barres créées par updateStops
+    const row = ui.timerBox.children[i];
+    row.children[1].textContent = r.timeLeft.toFixed(1);
+    row.classList.toggle('low', r.timeLeft < 10);
+    row.querySelector('i').style.width = `${(r.timeLeft / r.timeAllot) * 100}%`;
+  });
   ui.money.innerHTML = `${game.money} $<small>${game.rides} course${game.rides > 1 ? 's' : ''}</small>`;
   // nom de la rue (si la rue a un nom dans OSM)
   const nr = city.nearestRoad(taxi.pos.x, taxi.pos.z, 8);
@@ -1459,7 +1483,7 @@ function updateHUD() {
    ============================================================ */
 const minimap = {
   cv: $('minimap'), ctx: null, base: null, S: 2, // S : pixels de la carte de fond par mètre
-  viewR: 120, target: null, color: '#3ddc84', kind: 'pickup', legs: [], routes: [], routeT: 0,
+  viewR: 120, target: null, color: '#3ddc84', legs: [], routes: [], routeT: 0,
 
   // carte de fond dessinée une seule fois : sol, eau, bâtiments, routes
   init(data) {
@@ -1491,12 +1515,12 @@ const minimap = {
     }
   },
 
-  // nouvelle cible : distances de toutes les intersections vers elle (une seule fois par phase)
-  setTarget(spot, kind) {
-    if (!spot) { this.target = null; this.legs = []; this.routes = []; return; }   // personne à bord : pas de tracé
-    this.target = spot.zone; this.kind = kind;
-    this.color = kind === 'pickup' ? '#3ddc84' : '#ffcc1f';
-    this.setStops([spot]);
+  // destinations des Clients à bord, dans l'ordre de dépose : distances de toutes les intersections vers chacune
+  // (une seule fois par montée/dépose) ; liste vide : personne à bord, pas de tracé
+  setTarget(spots) {
+    if (!spots.length) { this.target = null; this.legs = []; this.routes = []; this.color = '#3ddc84'; return; }
+    this.target = spots[0].zone; this.color = '#ffcc1f';
+    this.setStops(spots);
   },
 
   // arrêts du tracé GPS dans l'ordre de dépose (#11 : plusieurs Clients à bord -> numéros 1, 2, 3)
@@ -1559,7 +1583,7 @@ const minimap = {
     g.drawImage(this.base, 0, 0);
     g.restore();
 
-    // tracé GPS (Upgrade nav), numéro d'ordre de dépose au bout de chaque tronçon s'il y a plusieurs arrêts
+    // tracé GPS (Upgrade nav)
     if (showRoute && this.target) this.drawRoutes(g, toScreen);
 
     // autres voitures : petits points
@@ -1594,9 +1618,17 @@ const minimap = {
       const outside = od > edge;
       if (outside) { bx = R + ox / od * edge; by = R + oy / od * edge; }
       this.drawBlip(g, bx, by, outside ? r * 0.75 : r, color, kind);
+      return [bx, by];
     };
     for (const w of game.waiting) blip(w.a.zone, 7, w.color, 'pickup');
-    if (this.target) blip(this.target, 9, this.color, this.kind);
+    // destinations des Clients à bord ; plusieurs (Carpool) : numéro d'ordre de dépose, celui de leur barre de temps
+    g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    this.legs.forEach((leg, i) => {
+      const [sx, sy] = blip(leg.zone, 9, this.color, 'dropoff');
+      if (this.legs.length < 2) return;
+      g.fillStyle = '#1b1d24'; g.beginPath(); g.arc(sx, sy - 14, 7, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.fillText(i + 1, sx, sy - 13);
+    });
     g.restore();
 
     // taxi : flèche blanche au centre
@@ -1618,13 +1650,6 @@ const minimap = {
     for (const route of this.routes) route.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
     g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
     g.strokeStyle = this.color; g.lineWidth = 3.5; g.stroke();
-    if (this.routes.length < 2) return;
-    g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    this.routes.forEach((route, i) => {
-      const [sx, sy] = toScreen(...route[route.length - 1]);
-      g.fillStyle = '#1b1d24'; g.beginPath(); g.arc(sx, sy - 14, 7, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fff'; g.fillText(i + 1, sx, sy - 13);
-    });
   },
 
   drawBlip(g, x, y, r, color, kind) {
@@ -1655,7 +1680,7 @@ const bigMap = {
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     const g = cv.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const rides = game.ride ? [...game.waiting, game.ride] : game.waiting;
+    const rides = [...game.waiting, ...game.aboard];
     const pts = [[taxi.pos.x, taxi.pos.z], ...rides.flatMap(r => r.route)];
     const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
     const x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, z0 = Math.min(...zs) - 40, z1 = Math.max(...zs) + 40;
@@ -1669,12 +1694,12 @@ const bigMap = {
     g.restore();
     g.lineCap = g.lineJoin = 'round';
     rides.forEach((r, i) => {
-      const color = r === game.ride ? '#ffcc1f' : r.color;
+      const aboard = game.aboard.includes(r), color = aboard ? '#ffcc1f' : r.color;
       g.beginPath(); r.route.forEach(([x, z], j) => { const [sx, sy] = P(x, z); j ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
       g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
       g.strokeStyle = color; g.lineWidth = 3; g.stroke();
       minimap.drawBlip(g, ...P(r.b.zone.x, r.b.zone.z), 7, color, 'dropoff');
-      if (r === game.ride) return;   // à bord : seule la destination compte
+      if (aboard) return;   // à bord : seule la destination compte
       const [ax, ay] = P(r.a.zone.x, r.a.zone.z);
       g.beginPath(); g.arc(ax, ay, 11, 0, Math.PI * 2); g.fillStyle = color; g.fill();
       g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
@@ -1691,7 +1716,7 @@ const bigMap = {
     $('mapList').innerHTML = game.waiting.map((r, i) =>
       `<li><b style="background:${r.color}">${i + 1}</b>${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}<br>`
       + `${Math.round(r.path)} m par les rues · ${Math.round(r.time)} s · ${Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare)} $ · Tier <b style="background:${r.color}"></b></li>`).join('')
-      + (game.ride ? `<li><b style="background:#ffcc1f">✓</b>À bord : ${game.ride.client ? esc(game.ride.client.name) : 'Client'} → ${dest(game.ride)}</li>` : '');
+      + game.aboard.map(r => `<li><b style="background:#ffcc1f">✓</b>À bord : ${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}</li>`).join('');
   },
 };
 // Klaxon (#14) : les piétons devant (< 25 m) quittent la chaussée, les voitures devant (< 30 m) se rangent
@@ -1719,9 +1744,9 @@ function startGame() {
   peds.spawn(taxi.pos.x, taxi.pos.z);
   traffic.spawn();
   for (const m of pickupMarkers) m.visible = false;
-  destMarker.visible = arrow.visible = false;
-  game.waiting = []; game.ride = null; game.spawnIn = 0; game.hold = 0;
-  minimap.setTarget(null);
+  for (const m of destMarkers) m.visible = false;
+  arrow.visible = false;
+  game.waiting = []; game.aboard = []; updateStops(); game.spawnIn = 0; game.hold = 0;
   spawnClients(0);
   game.state = 'play';
   document.body.classList.add('playing');
@@ -1802,7 +1827,7 @@ const PART_LABELS = { engine: 'Moteur', steering: 'Direction', brakes: 'Freins',
 function updateGarage(dt) {
   const z = garage.spot.zone, inZone = Math.hypot(z.x - taxi.pos.x, z.z - taxi.pos.z) < CFG.ZONE_R;
   // un client à bord gèlerait son chrono : on désarme (ex. dépose à la station), il faudra ressortir puis revenir
-  if (!inZone || game.ride) { garage.armed = !inZone; garage.hold = 0; return; }
+  if (!inZone || game.aboard.length) { garage.armed = !inZone; garage.hold = 0; return; }
   if (!garage.armed) return;
   const stopped = Math.abs(taxi.speed) < CFG.STOP_SPEED;
   garage.hold = stopped ? garage.hold + dt : 0;
@@ -2797,7 +2822,7 @@ function loop(now) {
     }
   }
 
-  for (const mk of [...pickupMarkers, destMarker]) if (mk.visible) mk.userData.beam.material.opacity = 0.16 + Math.sin(t * 4) * 0.07;
+  for (const mk of [...pickupMarkers, ...destMarkers]) if (mk.visible) mk.userData.beam.material.opacity = 0.16 + Math.sin(t * 4) * 0.07;
 
   sun.position.set(taxi.pos.x + 50, taxi.root.position.y + 120, taxi.pos.z + 35);
   sun.target.position.copy(taxi.root.position);
@@ -2849,7 +2874,7 @@ try {
     has('Copernicus') && 'Terrain: Copernicus DEM'].filter(Boolean).join(' · ');
   taxi.pos.set(city.spawnPoints[0].zone.x, 0, city.spawnPoints[0].zone.z);
   // précompile les shaders (sinon la première seconde de jeu saccade) — marqueurs et flèche inclus
-  const warm = [...pickupMarkers, destMarker, arrow, ...peds.list.map(p => p.holder), ...traffic.cars.map(c => c.mesh)];
+  const warm = [...pickupMarkers, ...destMarkers, arrow, ...peds.list.map(p => p.holder), ...traffic.cars.map(c => c.mesh)];
   for (const o of warm) o.visible = true;
   renderer.compile(scene, camera);
   for (const o of warm) o.visible = false;

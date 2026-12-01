@@ -1,0 +1,49 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const Rules = require('../rules.js');
+
+test('with no Upgrade bought, every effect is neutral', () => {
+  assert.deepStrictEqual(Rules.upgradeEffects({}),
+    { speed: 1, grip: 1, brake: 1, damage: 1, comfort: 1, repair: 1 });
+});
+
+test('each Engine level raises the top speed, level 3 the most', () => {
+  const s = [0, 1, 2, 3].map(n => Rules.upgradeEffects({ engine: n }).speed);
+  assert.ok(s[0] < s[1] && s[1] < s[2] && s[2] < s[3]);
+});
+
+test('Tires add grip, Brakes add braking, Body cuts Damage, Comfort slows the tip drain, Mechanic cuts repair price', () => {
+  const fx = Rules.upgradeEffects({ tires: 3, brakes: 3, body: 3, comfort: 2, mechanic: 2 });
+  assert.ok(fx.grip > 1 && fx.brake > 1 && fx.damage < 1 && fx.comfort > 1 && fx.repair < 1);
+});
+
+test('a corrupted save (unknown, negative or too high levels) gives sane effects', () => {
+  const fx = Rules.upgradeEffects({ engine: 'x', brakes: -2, body: 99 });
+  assert.strictEqual(fx.speed, 1);
+  assert.strictEqual(fx.brake, 1);
+  assert.strictEqual(fx.damage, Rules.upgradeEffects({ body: 3 }).damage);
+});
+
+test('a reinforced Body takes less Damage from the same hit', () => {
+  const d = { engine: 0, steering: 0, brakes: 0, body: 0 };
+  const fx = Rules.upgradeEffects({ body: 2 });
+  assert.ok(Rules.hit(d, 'front', 40, fx.damage).engine < Rules.hit(d, 'front', 40).engine);
+  assert.strictEqual(Rules.hit(d, 'front', 40, 0.5).body, 12.5);   // 25 % at 40 km/h, halved
+});
+
+test('Comfort keeps a bigger tip for the same time spent', () => {
+  // half the bar gone: 25 % of the Fare normally, more with Comfort
+  assert.strictEqual(Rules.tip(100, 30, 60), 25);
+  assert.ok(Rules.tip(100, 30, 60, Rules.upgradeEffects({ comfort: 1 }).comfort) > 25);
+});
+
+test('the catalogue has the issue\'s Upgrades and level counts; level 3 of the driving Upgrades needs Stars', () => {
+  const U = Rules.UPGRADES;
+  for (const id of ['engine', 'tires', 'brakes', 'body']) {
+    assert.strictEqual(U[id].levels.length, 3, id);
+    assert.ok(U[id].levels[2].stars > 0, id);
+    assert.ok(!U[id].levels[0].stars && !U[id].levels[1].stars, id);
+  }
+  for (const id of ['seats', 'comfort', 'dispatch', 'mechanic']) assert.strictEqual(U[id].levels.length, 2, id);
+  for (const u of Object.values(U)) for (const lv of u.levels) assert.ok(lv.cost > 0 && lv.name);
+});

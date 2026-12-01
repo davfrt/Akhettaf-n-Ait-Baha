@@ -120,6 +120,16 @@ var Rules = {
   UPGRADES: {
     nav: { name: 'Navigation', levels: [{ name: 'GPS', cost: 150 }, { name: 'Flèche', cost: 400, stars: 3 }] },
     engine: { name: 'Moteur', levels: [{ name: 'Niveau 1', cost: 200 }, { name: 'Niveau 2', cost: 500 }, { name: 'Niveau 3', cost: 1000, stars: 5 }] },
+    horn: { name: 'Klaxon', levels: [{ name: 'Klaxon', cost: 250 }] },
+  },
+
+  // Klaxon (#14) : utilisable une fois acheté (level > 0) et rechargé
+  HORN_COOLDOWN: 15,
+  hornReady(level, cooldown) { return level > 0 && cooldown <= 0; },
+  // (dx, dz) = position relative au taxi de cap heading : devant (cône de ±60°) et à moins de range m
+  hornAhead(dx, dz, heading, range) {
+    const d = Math.hypot(dx, dz);
+    return d <= range && dx * Math.sin(heading) + dz * Math.cos(heading) >= d * 0.5;
   },
 
   // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Bank ou Stars insuffisantes)

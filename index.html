@@ -76,6 +76,14 @@
   .stats b { display:block; font-size:30px; color:var(--yellow); }
   .newbest { color:var(--green); font-weight:800; margin-bottom:12px; display:none; }
   .error { color:var(--red); font-size:14px; margin-top:12px; display:none; }
+  /* Garage : réparations + Upgrades (aussi sur l'écran de fin) */
+  .shop { text-align:left; margin:0 0 16px; }
+  .shop h3 { font-size:16px; margin:12px 0 6px; color:var(--yellow); }
+  .shop .row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px;
+    background:#262a3d; border-radius:10px; padding:8px 12px; margin-bottom:6px; font-size:14px; }
+  .shop .row button { padding:8px 14px; font-size:14px; border-radius:9px; }
+  .shop .row button:disabled { cursor:not-allowed; }
+  .shop .green { color:var(--green); } .shop .yellow { color:var(--yellow); } .shop .red { color:var(--red); }
 </style>
 <script type="importmap">
   { "imports": {
@@ -116,7 +124,8 @@
       🌊 Tombe dans l'oued et c'est fini (passe par le pont).<br>
       🟢 Arrête-toi dans la zone verte pour faire monter le client,<br>
       🟡 puis dans la zone jaune pour le déposer. Plus c'est rapide, plus le pourboire est gros !<br>
-      🏜 Hors des routes, le taxi avance au ralenti.
+      🏜 Hors des routes, le taxi avance au ralenti.<br>
+      🔧 Arrête-toi au garage (zone bleue, taxi vide) pour réparer et acheter des améliorations.
     </div>
     <div class="keys">
       <span><kbd>Z</kbd>/<kbd>W</kbd> <kbd>↑</kbd></span><span>Accélérer</span>
@@ -137,6 +146,16 @@
   <div class="card"><h2>Pause</h2><p class="sub">Appuie sur <kbd>Échap</kbd> pour reprendre.</p><button id="resumeBtn">Reprendre</button></div>
 </div>
 
+<!-- Garage (jeu en pause) -->
+<div id="garageScreen" class="screen">
+  <div class="card">
+    <h2>🔧 Garage</h2>
+    <p class="sub">Les réparations se paient avec l'argent de la course : <b id="garageMoney">0 $</b></p>
+    <div class="shop"><h3>Réparations</h3><div id="repairList"></div><h3>Améliorations</h3><div id="garageShop"></div></div>
+    <button id="garageLeave">Repartir</button>
+  </div>
+</div>
+
 <!-- Fin de partie -->
 <div id="endScreen" class="screen">
   <div class="card">
@@ -149,6 +168,7 @@
       <div><b id="endBank">0 $</b>Banque</div>
     </div>
     <div class="newbest" id="newBest">🏆 Nouveau record !</div>
+    <div class="shop"><h3>Améliorations</h3><div id="endShop"></div></div>
     <button id="replayBtn">Rejouer</button>
   </div>
 </div>
@@ -1183,6 +1203,7 @@ function placeMarker(m, x, z) {
 }
 const pickupMarker = makeMarker(0x3ddc84);
 const destMarker = makeMarker(0xffcc1f);
+const garageMarker = makeMarker(0x3f88c5);
 
 const client = new THREE.Group();
 {
@@ -1511,6 +1532,16 @@ const minimap = {
     g.fillStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.arc(R + nx * (R - 12), R + ny * (R - 12), size * 0.055, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#fff'; g.fillText('N', R + nx * (R - 12), R + ny * (R - 12) + 1);
 
+    // Garage : carré bleu « G », collé au bord s'il est hors de vue
+    if (garage.spot) {
+      let [gx, gy] = toScreen(garage.spot.zone.x, garage.spot.zone.z);
+      const gd = Math.hypot(gx - R, gy - R), ge = R - 10;
+      if (gd > ge) { gx = R + (gx - R) / gd * ge; gy = R + (gy - R) / gd * ge; }
+      g.fillStyle = '#3f88c5'; g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+      g.fillRect(gx - 6, gy - 6, 12, 12); g.strokeRect(gx - 6, gy - 6, 12, 12);
+      g.fillStyle = '#fff'; g.font = '800 10px system-ui,sans-serif'; g.fillText('G', gx, gy + 1);
+    }
+
     // blip de la cible (collé au bord s'il est hors de vue)
     let [bx, by] = toScreen(this.target.x, this.target.z);
     const ox = bx - R, oy = by - R, od = Math.hypot(ox, oy), edge = R - 11;
@@ -1558,6 +1589,7 @@ function startGame() {
   taxi.root.rotation.set(0, taxi.heading, 0);
   game.money = 0; game.rides = 0; game.shake = 0;
   game.damage = freshDamage(); renderDamage();
+  garage.armed = false;   // si le départ est au garage, il faut d'abord en sortir
   scene.fog.near = 250; scene.fog.far = 1100;
   snapCamera();   // avant peds.spawn : aucun piéton n'apparaît dans le champ de la caméra
   peds.spawn(taxi.pos.x, taxi.pos.z);
@@ -1618,13 +1650,76 @@ function showEnd() {
   $('endBank').textContent = `${save.bank} $`;
   $('newBest').style.display = isNew && game.money > 0 ? 'block' : 'none';
   showSave();
+  renderShop($('endShop'));
   showScreen('endScreen');
 }
 
 function togglePause() {
   if (game.state === 'play') { game.state = 'paused'; showScreen('pauseScreen'); }
   else if (game.state === 'paused') { game.state = 'play'; showScreen(null); }
+  else if (game.state === 'garage') leaveGarage();
 }
+
+/* ============================================================
+   Garage : station TOTAL d'OSM (pas de garage auto dans les données), réparations + Upgrades.
+   On y entre en s'arrêtant dans sa zone, taxi vide ; le jeu est en pause tant qu'on y est.
+   ============================================================ */
+const garage = { spot: null, hold: 0, armed: false };   // armed : faux tant que le taxi n'est pas ressorti de la zone
+const PART_LABELS = { engine: 'Moteur', steering: 'Direction', brakes: 'Freins', body: 'Carrosserie' };
+function updateGarage(dt) {
+  const z = garage.spot.zone, inZone = Math.hypot(z.x - taxi.pos.x, z.z - taxi.pos.z) < CFG.ZONE_R;
+  // un client à bord gèlerait son chrono : on désarme (ex. dépose à la station), il faudra ressortir puis revenir
+  if (!inZone || game.phase === 'dropoff') { garage.armed = !inZone; garage.hold = 0; return; }
+  if (!garage.armed) return;
+  const stopped = Math.abs(taxi.speed) < CFG.STOP_SPEED;
+  garage.hold = stopped ? garage.hold + dt : 0;
+  ui.hint.style.visibility = 'visible';
+  ui.hintText.textContent = stopped ? 'Entrée au garage…' : 'Arrête-toi pour entrer au garage';
+  ui.hintFill.style.width = `${Math.min(1, garage.hold / CFG.BOARD_TIME) * 100}%`;
+  if (garage.hold >= CFG.BOARD_TIME) {
+    game.state = 'garage'; taxi.speed = 0; garage.hold = 0; garage.armed = false;
+    ui.hint.style.visibility = 'hidden';
+    renderGarage();
+    showScreen('garageScreen');
+  }
+}
+function leaveGarage() {
+  game.state = 'play';
+  showScreen(null);
+  if (document.activeElement) document.activeElement.blur();   // sinon Espace (frein à main) recliquerait un bouton
+}
+function renderGarage() {
+  $('garageMoney').textContent = `${game.money} $`;
+  $('repairList').innerHTML = Object.entries(PART_LABELS).map(([p, name]) => {
+    const pct = Math.ceil(game.damage[p]), cost = Math.min(pct, game.money);
+    return `<div class="row"><span>${name} <b class="${Rules.damageColor(game.damage[p])}">${pct} %</b></span>`
+      + `<button data-repair="${p}" ${cost ? '' : 'disabled'}>${pct ? `Réparer · ${cost} $` : 'Neuf'}</button></div>`;
+  }).join('');
+  renderShop($('garageShop'));
+}
+// liste des Upgrades (Garage et écran de fin) : payés avec la Bank, Stars en plus pour les niveaux du haut
+function renderShop(el) {
+  el.innerHTML = `<div class="row"><span>Banque : <b>${save.bank} $</b></span><span>⭐ ${save.stars}</span></div>`
+    + Object.entries(Rules.UPGRADES).map(([id, u]) => {
+      const have = save.upgrades[id] || 0, lv = u.levels[have];
+      return `<div class="row"><span>${u.name} <small>${have}/${u.levels.length}</small></span>` + (lv
+        ? `<button data-buy="${id}" ${Rules.buyUpgrade(save, id) ? '' : 'disabled'}>${lv.name} · ${lv.cost} $${lv.stars ? ` + ${lv.stars} ⭐` : ''}</button>`
+        : '<b>Max</b>') + '</div>';
+    }).join('');
+}
+$('garageLeave').onclick = leaveGarage;
+addEventListener('click', e => {
+  const b = e.target.closest('.shop button');
+  if (!b) return;
+  if (b.dataset.buy) {
+    const s = Rules.buyUpgrade(save, b.dataset.buy);
+    if (s) { save = s; storeSave(save); showSave(); $('endBank').textContent = `${save.bank} $`; }
+  } else if (b.dataset.repair && game.state === 'garage') {
+    ({ damage: game.damage, money: game.money } = Rules.repair(game.damage, b.dataset.repair, game.money));
+    renderDamage();
+  }
+  if (game.state === 'garage') renderGarage(); else renderShop($('endShop'));
+});
 
 $('playBtn').onclick = startGame;
 $('replayBtn').onclick = startGame;
@@ -2520,6 +2615,7 @@ function loop(now) {
   if (game.state === 'play') {
     updateTaxi(dt);
     if (game.state === 'play') updateRide(dt);
+    if (game.state === 'play') updateGarage(dt);
     if (game.state === 'play') peds.update(dt);
     if (game.state === 'play') traffic.update(dt);
     updateHUD();
@@ -2583,6 +2679,9 @@ try {
   city = buildCityFromData(data, scene);
   if (!city.spawnPoints.length) throw new Error('aucun point de prise en charge dans city.json');
   minimap.init(data);
+  // Garage : la station-service TOTAL d'OSM, sinon un point fixe (le premier point de prise en charge)
+  garage.spot = (city.destinations.find(d => d.kind === 'fuel') || {}).spot || city.spawnPoints[0];
+  placeMarker(garageMarker, garage.spot.zone.x, garage.spot.zone.z);
   traffic.init();
   if (npcOk) peds.init(data);
   else {   // sans les GLB (souvent : page ouverte en file://), on le dit au lieu de jouer sans piétons en silence

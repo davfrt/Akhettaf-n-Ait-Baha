@@ -50,7 +50,7 @@ python -m http.server 8000
 | Z / W ou ↑ | Accélérer |
 | S ou ↓ | Freiner, puis marche arrière |
 | Q / A, D ou ← → | Tourner |
-| Espace | Frein à main |
+| Espace | Klaxon (amélioration achetée au garage) |
 | Échap | Pause |
 
 ## À l'écran

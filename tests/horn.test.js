@@ -34,3 +34,17 @@ test('"ahead" follows the taxi heading', () => {
   assert.strictEqual(Rules.hornAhead(20, 0, Math.PI / 2, 25), true);
   assert.strictEqual(Rules.hornAhead(0, 20, Math.PI / 2, 25), false);
 });
+
+test('a honked car is pulled over to the curb in about 0.5 s, not a slow drift', () => {
+  let side = 0;
+  for (let t = 0; t < 0.3; t += 1 / 60) side = Rules.yieldSide(side, true, 1 / 60);
+  assert.ok(side > 0.9, side);
+  side = Rules.yieldSide(0, true, 0.5);   // one long frame: same result, never past the curb
+  assert.ok(side > 0.9 && side <= 1, side);
+});
+
+test('a car back in traffic returns to the middle of its lane', () => {
+  let side = 1;
+  for (let t = 0; t < 1; t += 1 / 60) side = Rules.yieldSide(side, false, 1 / 60);
+  assert.ok(side < 0.05, side);
+});

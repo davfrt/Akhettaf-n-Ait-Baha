@@ -20,3 +20,9 @@ test('clientSpawnDelay: de 4 à 7 Clients en attente, un nouveau toutes les 10 �
 test('clientSpawnDelay: 8 Clients en attente, plus aucun n\'apparaît', () => {
   assert.equal(Rules.clientSpawnDelay(8, 0.5), Infinity);
 });
+
+test('clientSpawnDelay: avec la Radio (more = 1,5), jusqu\'à 3 Clients apparaissent tout de suite et 12 attendent au plus', () => {
+  assert.equal(Rules.clientSpawnDelay(2, 0.5, 1.5), 0);
+  assert.ok(Rules.clientSpawnDelay(11, 0.5, 1.5) < Infinity);
+  assert.equal(Rules.clientSpawnDelay(12, 0.5, 1.5), Infinity);
+});

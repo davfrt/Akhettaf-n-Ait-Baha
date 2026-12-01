@@ -109,8 +109,31 @@ var Rules = {
   // barre de temps d'un client : ne file qu'une fois à bord (aller le chercher n'est pas chronométré)
   tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
 
-  // délai (s) avant le prochain Client en attente sur la carte : 2 à 8 attendent à la fois, r ∈ [0, 1] au hasard
-  clientSpawnDelay(waiting, r = Math.random()) {
+  // Tier d'une course : × temps alloué (Rules.rideTime) et × Fare (Rules.fare)
+  TIERS: {
+    green: { time: 1.4, fare: 1 },
+    yellow: { time: 1.0, fare: 1.5 },
+    red: { time: 0.75, fare: 2.5 },
+    shiny: { time: 0.6, fare: 5 },
+  },
+  // chances de chaque Tier après `rides` courses terminées : red et shiny montent jusqu'à la 30e course ;
+  // shinyBoost : Radio (upgradeEffects().shiny), pris sur le green
+  tierOdds(rides, shinyBoost = 1) {
+    const t = Math.min(1, rides / 30);
+    const shiny = (0.05 + 0.05 * t) * shinyBoost, red = 0.1 + 0.2 * t, yellow = 0.3 + 0.05 * t;
+    return { green: 1 - yellow - red - shiny, yellow, red, shiny };
+  },
+  // tire le Tier d'un nouveau Client, r ∈ [0, 1) au hasard
+  rollTier(r, rides, shinyBoost = 1) {
+    const o = Rules.tierOdds(rides, shinyBoost);
+    for (const k of ['shiny', 'red', 'yellow']) if ((r -= o[k]) < 0) return k;
+    return 'green';
+  },
+
+  // délai (s) avant le prochain Client en attente sur la carte : 2 à 8 attendent à la fois, r ∈ [0, 1] au hasard ;
+  // more > 1 : Radio (upgradeEffects().clients), ces bornes × more
+  clientSpawnDelay(waiting, r = Math.random(), more = 1) {
+    waiting /= more;
     if (waiting >= 8) return Infinity;
     if (waiting < 2) return 0;
     return 10 + r * (waiting < 4 ? 5 : 30);
@@ -125,7 +148,7 @@ var Rules = {
 
   // catalogue des Upgrades (ordre = ordre d'affichage au Garage) : save.upgrades[id] = nombre de niveaux achetés.
   // Chaque niveau : nom affiché, prix en $ de Bank, Stars dépensées (niveaux du haut). Prix à régler en jouant.
-  // Effets : upgradeEffects ci-dessous ; nav : #8 ; seats : Carpool (#11) ; dispatch : clients en attente (#4, pas encore câblé).
+  // Effets : upgradeEffects ci-dessous ; nav : #8 ; seats : Carpool (#11) ; dispatch : clients/shiny ci-dessous.
   UPGRADES: {
     nav: { name: 'Navigation', levels: [{ name: 'GPS', cost: 150 }, { name: 'Flèche', cost: 400, stars: 3 }] },
     seats: { name: 'Places', levels: [{ name: '2 clients', cost: 300 }, { name: '3 clients', cost: 800 }] },
@@ -149,7 +172,8 @@ var Rules = {
   },
 
   // multiplicateurs des Upgrades achetés (save.upgrades), 1 = sans effet. speed : vitesse max ; grip : braquage
-  // et vitesse sur piste / hors route ; brake : freinage ; damage : Damage par choc ; comfort : Rules.tip ; repair : $ par %
+  // et vitesse sur piste / hors route ; brake : freinage ; damage : Damage par choc ; comfort : Rules.tip ; repair : $ par % ;
+  // clients : Clients en attente (Rules.clientSpawnDelay) ; shiny : chance de shiny (Rules.tierOdds)
   upgradeEffects(upgrades) {
     const at = (id, v) => v[Math.min(Math.max(0, upgrades[id] | 0), v.length - 1)];   // sauvegarde abîmée : niveau borné
     return {
@@ -159,6 +183,8 @@ var Rules = {
       damage: at('body', [1, 0.85, 0.7, 0.5]),
       comfort: at('comfort', [1, 1.25, 1.5]),
       repair: at('mechanic', [1, 0.8, 0.6]),
+      clients: at('dispatch', [1, 1.25, 1.5]),
+      shiny: at('dispatch', [1, 1.5, 2]),
     };
   },
 

@@ -190,14 +190,37 @@ var Rules = {
     };
   },
 
-  // Carpool (#11) : un Client de plus peut monter tant qu'il reste une place (seats : upgradeEffects().seats)
-  seatFree(aboard, seats) { return aboard < seats; },
+  // Carpool (#11) : un Client de plus peut monter tant qu'il reste une place (seats : upgradeEffects().seats) ;
+  // un Group (#12) de `size` Clients ne se sépare pas : il monte seulement s'il reste une place pour chacun
+  seatFree(aboard, seats, size = 1) { return aboard + size <= seats; },
   // Fare d'une dépose faite alors que `others` autres Clients restent à bord : +50 % par Client
   carpoolFare(fare, others) { return Math.round(fare * (1 + 0.5 * others)); },
   // barre d'un Client resté à bord après une dépose en Carpool : +20 % du temps alloué, plafonnée à pleine
   carpoolRefill(timeLeft, timeAllot) { return Math.min(timeAllot, timeLeft + 0.2 * timeAllot); },
   // Stars d'une dépose : 1 en Carpool (3 si le Client déposé est shiny), aucune s'il était seul à bord
   carpoolStars(tier, others) { return others > 0 ? (tier === 'shiny' ? 3 : 1) : 0; },
+
+  // Group (#12) : nombre de Clients qui apparaissent ensemble au même endroit, r ∈ [0, 1) au hasard ;
+  // jamais plus que les places du taxi (seats) : 25 % de Groups dès 2 places, dont 10 % de Groups de 3 avec 3 places
+  groupSize(seats, r = Math.random()) {
+    if (seats < 2 || r >= 0.25) return 1;
+    return seats >= 3 && r < 0.1 ? 3 : 2;
+  },
+
+  // Group (#12) : ordre de dépose le plus court, essayé dans tous les ordres (2 ou 3 arrêts). first[i] = temps de la
+  // prise en charge à l'arrêt i, between[i][j] = temps de l'arrêt i à l'arrêt j.
+  // -> { order: indices des arrêts dans l'ordre de dépose, arrive[i] = temps cumulé jusqu'à l'arrêt i dans cet ordre }
+  dropOrder(first, between) {
+    const perms = a => a.length < 2 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map(p => [x, ...p]));
+    let best = null;
+    for (const order of perms(first.map((_, i) => i))) {
+      const arrive = [];
+      let t = 0;
+      order.forEach((s, k) => { t += k ? between[order[k - 1]][s] : first[s]; arrive[s] = t; });
+      if (!best || t < best.total) best = { order, arrive, total: t };
+    }
+    return { order: best.order, arrive: best.arrive };
+  },
 
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
   navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },

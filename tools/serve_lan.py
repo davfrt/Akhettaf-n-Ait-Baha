@@ -73,6 +73,10 @@ class GameHandler(SimpleHTTPRequestHandler):
         if self._guard():
             super().do_HEAD()
 
+    def end_headers(self):                     # toujours revérifier : chaque modif arrive au rechargement
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def list_directory(self, path):            # pas de listing de dossiers
         self.send_error(404)
         return None

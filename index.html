@@ -1279,8 +1279,19 @@ game.damage = freshDamage();
 
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-// couleur de chaque Tier (Rules.TIERS) : minimap, grande carte, zone 3D du Client
+// couleur de chaque Tier (Rules.TIERS) : minimap, grande carte, zone 3D du Client ; shiny : arc-en-ciel (tickRainbow)
 const TIER_COLOR = { green: '#3ddc84', yellow: '#ffd23f', red: '#ff4d4d', shiny: '#e46bff' };
+// Clients shiny en arc-en-ciel (#26) : leur teinte fait un tour en 3 s ; r.color, lu par la minimap, la grande carte et
+// le badge de la barre, est mis à jour à chaque image, la zone 3D aussi
+function tickRainbow(t) {
+  const h = (t / 3) % 1, css = `hsl(${Math.round(h * 360)}, 100%, 62%)`;
+  let any = false;
+  for (const list of [game.waiting, game.aboard]) for (const r of list) if (r.tier === 'shiny') {
+    any = true; r.color = css;
+    if (list === game.waiting) for (const m of ['beam', 'ring', 'disc']) r.marker.userData[m].material.color.setHSL(h, 1, 0.62);
+  }
+  if (any && game.state === 'paused' && $('mapScreen').classList.contains('show')) bigMap.draw();   // carte ouverte : jeu en pause
+}
 
 // trajet de `a` à `b` par les rues (dA, prevA : dijkstra(G, a.links, prevA)) : l'arête de A, les nœuds de Dijkstra,
 // l'arête de B (virages comptés une fois par course) -> { path, turns, route, dir } (route : pour la grande carte ;
@@ -1298,7 +1309,7 @@ function legInfo(a, b, dA, prevA) {
 // at = { a, tier, taken } : un Client de plus dans un Group (#12), même endroit et même Tier, destination hors `taken`
 function planRide(at) {
   const G = city.graph, spots = city.spawnPoints;
-  const tier = at ? at.tier : Rules.rollTier(Math.random(), game.rides, upgradeFx.shiny), color = TIER_COLOR[tier];
+  const tier = at ? at.tier : Rules.rollTier(Math.random(), upgradeFx.shiny), color = TIER_COLOR[tier];
   const timeFor = (d, turns) => Math.round(Math.max(CFG.RIDE_MIN, Rules.rideTime(d, turns, Rules.TIERS[tier].time, Rules.runTightening(game.rides))));
   const prevA = new Int32Array(G.x.length);
 
@@ -1428,14 +1439,14 @@ function onDropoff(r) {
   const others = game.aboard.length;   // Carpool : d'autres Clients restent à bord
   const fare = Rules.carpoolFare(Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare), others);
   const tip = Rules.tip(fare, r.timeLeft, r.timeAllot, upgradeFx.comfort);
-  const stars = Rules.carpoolStars(r.tier, others);
+  const stars = Rules.dropStars(r.tier, others);
   for (const o of game.aboard) o.timeLeft = Rules.carpoolRefill(o.timeLeft, o.timeAllot);
   if (stars) { save = { ...save, stars: save.stars + stars }; storeSave(save); }   // Stars gardées tout de suite, comme acquises
   game.money += fare + tip; game.earned += fare + tip;
   game.rides++;
   const where = r.place ? `Arrivé : ${esc(r.place.name)}` : '';
   floatText(`+${fare + tip} $`, [where, tip ? `+${tip} $ de pourboire` : '',
-    others ? `Covoiturage ×${String(1 + 0.5 * others).replace('.', ',')} · +${stars} ⭐` : ''].filter(Boolean).join('<br>'));
+    [others ? `Covoiturage ×${String(1 + 0.5 * others).replace('.', ',')}` : '', stars ? `+${stars} ⭐` : ''].filter(Boolean).join(' · ')].filter(Boolean).join('<br>'));
   flash('#3ddc84', 0.35);
   if (r.client) peds.release(r.client, r.place);
   game.hold = 0;
@@ -1541,6 +1552,7 @@ function updateHUD() {
   game.aboard.forEach((r, i) => {   // barres créées par updateStops
     const row = ui.timerBox.children[i];
     row.children[1].textContent = r.timeLeft.toFixed(1);
+    if (r.tier === 'shiny') row.children[0].style.background = r.color;   // badge arc-en-ciel (tickRainbow)
     row.classList.toggle('low', r.timeLeft < 10);
     row.querySelector('i').style.width = `${(r.timeLeft / r.timeAllot) * 100}%`;
   });
@@ -1893,6 +1905,7 @@ function damageTaxi(side, kmh) {
   game.damage = Rules.hit(game.damage, side, kmh, upgradeFx.damage);
   renderDamage();
   if (Rules.wrecked(game.damage)) return gameOver('crash');
+  for (const r of game.aboard) r.timeLeft = Math.max(0, r.timeLeft - Rules.crashTimeLoss(amount));   // barre vide : updateRide → gameOver('time')
   game.shake = Math.max(game.shake, Math.min(1, amount / 40));
   flash('#ff3030', 0.25);
   if (amount >= 1) floatText(`💥 −${Math.round(amount)} %`, `${PART_NAMES[side]} et carrosserie abîmés`, 'bad');
@@ -2942,6 +2955,7 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const t = now / 1000;
+  tickRainbow(t);
 
   if (game.state === 'play') {
     updateTaxi(dt);

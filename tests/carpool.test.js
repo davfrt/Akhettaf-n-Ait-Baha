@@ -30,3 +30,10 @@ test('a Carpool drop-off earns 1 Star, 3 for a shiny Client; a drop-off alone ea
   assert.strictEqual(Rules.carpoolStars('shiny', 0), 0);
   assert.strictEqual(Rules.carpoolStars('green', 0), 0);
 });
+
+test('a shiny drop-off earns 3 extra Stars, Carpool or not (#26)', () => {
+  assert.strictEqual(Rules.dropStars('shiny', 0), 3);
+  assert.strictEqual(Rules.dropStars('shiny', 1), 6);
+  assert.strictEqual(Rules.dropStars('red', 1), 1);
+  assert.strictEqual(Rules.dropStars('green', 0), 0);
+});

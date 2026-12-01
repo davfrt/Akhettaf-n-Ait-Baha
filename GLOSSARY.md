@@ -37,7 +37,7 @@ The trip carrying one **Client** from pickup to drop-off.
 _Avoid_: Course, trip, fare (a fare is money, not the trip)
 
 **Tier**:
-The difficulty of a **Ride** (green, yellow, red or shiny), shown by the **Client**'s color. A harder Tier gives less time and a bigger **Fare**. Shiny is rare.
+The difficulty of a **Ride** (green, yellow, red or shiny), shown by the **Client**'s color. A harder Tier gives less time and a bigger **Fare**. The odds stay the same for the whole **Run**: green, yellow and red are equally common, shiny is rare (1 %). A shiny Client is drawn in animated rainbow colors and pays the most, plus **Stars**.
 _Avoid_: Level, difficulty of the run
 
 **Fare**:
@@ -57,7 +57,7 @@ Several **Clients** waiting together at one spot, shown as one icon on the map, 
 _Avoid_: Party, batch
 
 **Stars**:
-A currency kept across **Runs**, earned only by **Carpooling**, needed to unlock the top **Upgrades**.
+A currency kept across **Runs**, earned by **Carpooling** and by dropping off a shiny **Client**, needed to unlock the top **Upgrades**.
 _Avoid_: Reputation, XP
 
 ### Taxi state

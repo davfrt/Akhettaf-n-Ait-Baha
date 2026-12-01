@@ -8,8 +8,8 @@ var Rules = {
     const full = Math.max(0, 1 - (1 - timeLeft / timeAllot) / comfort);
     return Math.round(fare * 0.5 * full);
   },
-  // temps alloué à une course (s) : distance par les rues / 8 m/s + 2 s par virage, × Tier, × resserrement du Run
-  rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / 8 + turns * 2) * tierFactor * tightening; },
+  // temps alloué à une course (s) : distance par les rues / 10,5 m/s + 2 s par virage, × Tier, × resserrement du Run
+  rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / 10.5 + turns * 2) * tierFactor * tightening; },
   // secondes ajoutées au Ride time (avant Tier et resserrement) selon l'écart entre le cap du taxi à la montée et la
   // direction du premier tronçon : demi-tour (> 135°) +6 s, de travers (45° à 135°) +3 s, dans le bon sens 0
   headingBonus(taxiHeading, legHeading) {
@@ -147,25 +147,26 @@ var Rules = {
   },
 
   // barre de temps d'un client : ne file qu'une fois à bord (aller le chercher n'est pas chronométré)
+  // secondes retirées à la barre de chaque Client à bord par un choc de `damage` % (Rules.impactDamage × carrosserie)
+  crashTimeLoss(damage) { return damage / 5; },
+
   tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
 
   // Tier d'une course : × temps alloué (Rules.rideTime) et × Fare (Rules.fare)
   TIERS: {
-    green: { time: 1.4, fare: 1 },
+    green: { time: 1.25, fare: 1 },
     yellow: { time: 1.0, fare: 1.5 },
-    red: { time: 0.75, fare: 2.5 },
-    shiny: { time: 0.6, fare: 5 },
+    red: { time: 0.9, fare: 2.5 },
+    shiny: { time: 0.75, fare: 10 },
   },
-  // chances de chaque Tier après `rides` courses terminées : red et shiny montent jusqu'à la 30e course ;
-  // shinyBoost : Radio (upgradeEffects().shiny), pris sur le green
-  tierOdds(rides, shinyBoost = 1) {
-    const t = Math.min(1, rides / 30);
-    const shiny = (0.05 + 0.05 * t) * shinyBoost, red = 0.1 + 0.2 * t, yellow = 0.3 + 0.05 * t;
-    return { green: 1 - yellow - red - shiny, yellow, red, shiny };
+  // chances de chaque Tier, les mêmes pendant tout le Run ; shinyBoost : Radio (upgradeEffects().shiny), pris sur le green
+  tierOdds(shinyBoost = 1) {
+    const shiny = 0.01 * shinyBoost;
+    return { green: 0.34 - shiny, yellow: 0.33, red: 0.33, shiny };
   },
   // tire le Tier d'un nouveau Client, r ∈ [0, 1) au hasard
-  rollTier(r, rides, shinyBoost = 1) {
-    const o = Rules.tierOdds(rides, shinyBoost);
+  rollTier(r, shinyBoost = 1) {
+    const o = Rules.tierOdds(shinyBoost);
     for (const k of ['shiny', 'red', 'yellow']) if ((r -= o[k]) < 0) return k;
     return 'green';
   },
@@ -244,6 +245,8 @@ var Rules = {
   carpoolRefill(timeLeft, timeAllot) { return Math.min(timeAllot, timeLeft + 0.2 * timeAllot); },
   // Stars d'une dépose : 1 en Carpool (3 si le Client déposé est shiny), aucune s'il était seul à bord
   carpoolStars(tier, others) { return others > 0 ? (tier === 'shiny' ? 3 : 1) : 0; },
+  // Stars d'une dépose : celles du Carpool, + 3 pour tout Client shiny déposé, seul ou non (#26)
+  dropStars(tier, others) { return Rules.carpoolStars(tier, others) + (tier === 'shiny' ? 3 : 0); },
 
   // Group (#12) : nombre de Clients qui apparaissent ensemble au même endroit, r ∈ [0, 1) au hasard ;
   // jamais plus que les places du taxi (seats) : 25 % de Groups dès 2 places, dont 10 % de Groups de 3 avec 3 places

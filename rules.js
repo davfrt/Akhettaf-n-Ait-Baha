@@ -51,6 +51,13 @@ var Rules = {
     return 'side';
   },
 
+  // demi-encombrement d'un rectangle (hw, hl) tourné de dh par rapport à un observateur :
+  // [en travers, dans l'axe] de l'observateur. Un taxi en travers de la voie est large de hl, pas de hw
+  extents(hw, hl, dh) {
+    const c = Math.abs(Math.cos(dh)), s = Math.abs(Math.sin(dh));
+    return [hw * c + hl * s, hl * c + hw * s];
+  },
+
   // Parts touchées par un choc selon le côté ; la carrosserie (Body) prend tous les coups
   HIT_PARTS: { front: ['engine', 'body'], side: ['steering', 'body'], rear: ['brakes', 'body'] },
 

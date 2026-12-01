@@ -2756,16 +2756,17 @@ const traffic = {
       }
       let obst = false;
       const look = 4 + c.v * 2;
-      const check = (ox, oz, ow, ol) => {
+      const check = (ox, oz, hw, hl, oh) => {   // oh : cap de l'obstacle (son encombrement dépend de son angle)
+        const [ow, ol] = Rules.extents(hw, hl, oh - c.heading);
         const dx = ox - c.x, dz = oz - c.z, ahead = dx * fx + dz * fz, lat = dx * rx + dz * rz;
         if (ahead > 0 && ahead < look + c.halfL + ol && Math.abs(lat) < c.halfW + ow + 0.4) {
           const gap = ahead - c.halfL - ol;
           vt = Math.min(vt, Math.max(0, (gap - 1.5) * 1.2)); obst = true;
         }
       };
-      check(taxi.pos.x, taxi.pos.z, taxi.halfW, taxi.halfL);
-      for (const o of this.cars) if (o !== c && o.mesh.visible) check(o.x, o.z, o.halfW, o.halfL);
-      for (const p of peds.list) if (p.holder.visible) check(p.x, p.z, PED.R, PED.R);
+      check(taxi.pos.x, taxi.pos.z, taxi.halfW, taxi.halfL, taxi.heading);
+      for (const o of this.cars) if (o !== c && o.mesh.visible) check(o.x, o.z, o.halfW, o.halfL, o.heading);
+      for (const p of peds.list) if (p.holder.visible) check(p.x, p.z, PED.R, PED.R, 0);
       // klaxonnée : ralentit et se range contre le trottoir (side 0..1) pour laisser passer le taxi
       if (c.yieldT > 0) { c.yieldT -= dt; vt = Math.min(vt, 3); }
       c.side += ((c.yieldT > 0 ? 1 : 0) - c.side) * (1 - Math.exp(-2 * dt));

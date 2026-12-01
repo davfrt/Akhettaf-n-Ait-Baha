@@ -113,6 +113,21 @@ var Rules = {
     return { ...save, bank: save.bank + score, best: Math.max(save.best, score) };
   },
 
+  // lieux répartis dans la ville (Garages, Bank) : complète `chosen` jusqu'à n lieux en prenant à chaque fois
+  // le point de `spots` ({x, z}) le plus loin des lieux déjà choisis
+  spreadOut(spots, chosen, n) {
+    const out = chosen.length ? [...chosen] : spots.slice(0, 1);
+    while (out.length < n) {
+      let best = null, bd = -1;
+      for (const s of spots) {
+        const d = Math.min(...out.map(o => Math.hypot(o.x - s.x, o.z - s.z)));
+        if (d > bd) { bd = d; best = s; }
+      }
+      out.push(best);
+    }
+    return out;
+  },
+
   // barre de temps d'un client : ne file qu'une fois à bord (aller le chercher n'est pas chronométré)
   tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
 

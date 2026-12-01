@@ -40,3 +40,22 @@ test('runTightening: rien pendant les 5 premières courses, puis −1 % par cour
   assert.equal(Rules.runTightening(35), 0.7);
   assert.equal(Rules.runTightening(200), 0.7);
 });
+
+// cap : 0 = +z, π/2 = +x (comme taxi.heading)
+test('headingBonus: taxi already facing the first leg of the route, no bonus', () => {
+  assert.equal(Rules.headingBonus(0, 0), 0);
+  assert.equal(Rules.headingBonus(0.1, 2 * Math.PI - 0.1), 0);   // 11° across the 0/2π seam
+  assert.equal(Rules.headingBonus(0, Math.PI / 4 - 0.01), 0);
+});
+
+test('headingBonus: taxi sideways to the first leg (45° to 135°), +3 s', () => {
+  assert.equal(Rules.headingBonus(0, Math.PI / 2), 3);
+  assert.equal(Rules.headingBonus(Math.PI / 2, -Math.PI / 4 + 0.01), 3);   // 135° minus a hair
+  assert.equal(Rules.headingBonus(0, -Math.PI / 4 - 0.01), 3);        // turning left or right counts the same
+});
+
+test('headingBonus: taxi facing the opposite way (more than 135°), +6 s', () => {
+  assert.equal(Rules.headingBonus(0, Math.PI), 6);
+  assert.equal(Rules.headingBonus(Math.PI / 2, -Math.PI / 4 - 0.01), 6);   // 135° plus a hair
+  assert.equal(Rules.headingBonus(3, -3), 0);   // 3 and −3 rad are only 16° apart across ±π
+});

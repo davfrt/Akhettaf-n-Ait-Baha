@@ -10,6 +10,12 @@ var Rules = {
   },
   // temps alloué à une course (s) : distance par les rues / 8 m/s + 2 s par virage, × Tier, × resserrement du Run
   rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / 8 + turns * 2) * tierFactor * tightening; },
+  // secondes ajoutées au Ride time (avant Tier et resserrement) selon l'écart entre le cap du taxi à la montée et la
+  // direction du premier tronçon : demi-tour (> 135°) +6 s, de travers (45° à 135°) +3 s, dans le bon sens 0
+  headingBonus(taxiHeading, legHeading) {
+    const d = Math.abs(Math.atan2(Math.sin(taxiHeading - legHeading), Math.cos(taxiHeading - legHeading)));
+    return d > Math.PI * 3 / 4 ? 6 : d >= Math.PI / 4 ? 3 : 0;
+  },
   // resserrement du chrono au fil du Run : 1 pendant les 5 premières courses, puis −1 % par course terminée, plancher 0,7
   runTightening(rides) { return Math.max(0.7, 1 - Math.max(0, rides - 5) / 100); },
   // nœuds du plus court chemin, de la source à `end`, depuis le tableau `prev` de Dijkstra (-1 = source)
@@ -188,7 +194,6 @@ var Rules = {
     seats: { name: 'Places', levels: [{ name: '2 clients', cost: 300 }, { name: '3 clients', cost: 800 }] },
     engine: { name: 'Moteur', levels: [{ name: 'Niveau 1', cost: 200 }, { name: 'Niveau 2', cost: 500 }, { name: 'Niveau 3', cost: 1000, stars: 5 }] },
     tires: { name: 'Pneus', levels: [{ name: 'Niveau 1', cost: 150 }, { name: 'Niveau 2', cost: 400 }, { name: 'Niveau 3', cost: 900, stars: 5 }] },
-    brakes: { name: 'Freins', levels: [{ name: 'Niveau 1', cost: 150 }, { name: 'Niveau 2', cost: 400 }, { name: 'Niveau 3', cost: 900, stars: 5 }] },
     body: { name: 'Carrosserie renforcée', levels: [{ name: 'Niveau 1', cost: 200 }, { name: 'Niveau 2', cost: 500 }, { name: 'Niveau 3', cost: 1000, stars: 5 }] },
     comfort: { name: 'Confort', levels: [{ name: 'Climatisation', cost: 200 }, { name: 'Sièges', cost: 500 }] },
     dispatch: { name: 'Radio', levels: [{ name: 'Niveau 1', cost: 250 }, { name: 'Niveau 2', cost: 600 }] },
@@ -204,9 +209,11 @@ var Rules = {
     const d = Math.hypot(dx, dz);
     return d <= range && dx * Math.sin(heading) + dz * Math.cos(heading) >= d * 0.5;
   },
+  // voiture klaxonnée : rangement latéral side 0 (milieu de voie) -> 1 (contre le trottoir), ~0,3 s à 90 %
+  yieldSide(side, yielding, dt) { return side + ((yielding ? 1 : 0) - side) * (1 - Math.exp(-8 * dt)); },
 
   // multiplicateurs des Upgrades achetés (save.upgrades), 1 = sans effet. speed : vitesse max ; grip : braquage
-  // et vitesse sur piste / hors route ; brake : freinage ; damage : Damage par choc ; comfort : Rules.tip ; repair : $ par % ;
+  // et vitesse sur piste / hors route ; damage : Damage par choc ; comfort : Rules.tip ; repair : $ par % ;
   // clients : Clients en attente (Rules.clientSpawnDelay) ; shiny : chance de shiny (Rules.tierOdds) ;
   // seats : nombre de Clients à bord à la fois (Carpool), pas un multiplicateur
   upgradeEffects(upgrades) {
@@ -214,7 +221,6 @@ var Rules = {
     return {
       speed: at('engine', [1, 1.08, 1.16, 1.25]),
       grip: at('tires', [1, 1.08, 1.16, 1.25]),
-      brake: at('brakes', [1, 1.15, 1.3, 1.5]),
       damage: at('body', [1, 0.85, 0.7, 0.5]),
       comfort: at('comfort', [1, 1.25, 1.5]),
       repair: at('mechanic', [1, 0.8, 0.6]),

@@ -77,6 +77,8 @@
 </script>
 <!-- Données de la ville (générées par tools/build_city.py). city.js permet d'ouvrir le jeu en file:// -->
 <script src="city.js"></script>
+<!-- Règles pures (testées sous Node, voir CLAUDE.md § Testing) -->
+<script src="rules.js"></script>
 <!-- Textures et taxi 3D en base64 (générés par tools/models/optimize_taxi.py) : indispensables en file:// -->
 <script src="assets/textures/textures.js" defer></script>
 <script src="assets/models/taxi.js" defer></script>
@@ -1272,7 +1274,7 @@ function onBoard() {
 }
 
 function onDropoff() {
-  const fare = Math.round(10 + game.ride.straight * 0.08);
+  const fare = Rules.fare(game.ride.straight);
   const fast = game.timeLeft / game.timeAllot >= CFG.FAST_BONUS_RATIO;
   const bonus = fast ? Math.round(fare * 0.5) : 0;
   game.money += fare + bonus;

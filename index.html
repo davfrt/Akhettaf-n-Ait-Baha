@@ -87,6 +87,12 @@
   .stats div { font-size:13px; opacity:.9; }
   .stats b { display:block; font-size:30px; color:var(--yellow); }
   .newbest { color:var(--green); font-weight:800; margin-bottom:12px; display:none; }
+  /* Menu sans défilement : règles et touches côte à côte dès qu'il y a la largeur */
+  #titleScreen .card { max-width:900px; }
+  @media (min-width:760px) { .howto { display:grid; grid-template-columns:3fr 2fr; gap:16px; align-items:center; margin-bottom:16px; }
+    .howto .rules, .howto .keys { margin:0; } }
+  @media (max-width:500px) { #titleScreen .keys { display:none; } } /* téléphone : pas de clavier */
+  @media (max-height:760px) { #titleScreen .card { padding:18px 24px; } #titleScreen .sub { margin:4px 0 12px; } }
   .error { color:var(--red); font-size:14px; margin-top:12px; display:none; }
   /* Garage : réparations + Upgrades (aussi sur l'écran de fin) */
   .shop { text-align:left; margin:0 0 16px; }
@@ -131,6 +137,7 @@
   <div class="card">
     <h1>TAXI <span>N'AIT BAHA</span></h1>
     <p class="sub">Roule dans les vraies rues d'Aït Baha : récupère les clients, dépose-les à temps et gagne un maximum d'argent.</p>
+    <div class="howto">
     <div class="rules">
       ⏱ Le chrono démarre quand le client monte, selon la distance et les virages — arrive trop tard et c'est fini.<br>
       💥 Chaque choc abîme le taxi (en bas à droite) : une pièce à 100 % et c'est fini.<br>
@@ -148,6 +155,7 @@
       <span><kbd>H</kbd></span><span>Klaxon (amélioration)</span>
       <span><kbd>Échap</kbd></span><span>Pause</span>
       <span><kbd>M</kbd> / clic minimap</span><span>Grande carte des clients</span>
+    </div>
     </div>
     <button id="playBtn" disabled>Chargement…</button>
     <div class="error" id="loadError"></div>

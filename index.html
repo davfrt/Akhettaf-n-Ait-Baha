@@ -43,7 +43,7 @@
   #minimap { left:16px; bottom:24px; width:var(--mm); height:var(--mm); border-radius:50%; --mm:min(200px, 34vw);
     box-shadow:0 4px 14px rgba(0,0,0,.45); pointer-events:auto; cursor:pointer; }   /* clic : grande carte */
   #mapScreen .card { max-width:960px; padding:16px; display:flex; flex-wrap:wrap; gap:14px; text-align:left; }
-  #bigMap { flex:1 1 300px; width:100%; height:min(70vh, 640px); border-radius:10px; background:#1e2226; }
+  #bigMap { flex:1 1 300px; min-width:0; height:min(70vh, 640px); border-radius:10px; background:#1e2226; }
   #mapSide { flex:1 1 220px; display:flex; flex-direction:column; gap:10px; }
   #mapList { list-style:none; display:flex; flex-direction:column; gap:8px; font-size:14px; line-height:1.4; max-height:55vh; overflow:auto; }
   #mapList li { background:#262a3d; border-radius:8px; padding:8px 10px; }

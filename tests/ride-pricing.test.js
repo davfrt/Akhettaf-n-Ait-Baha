@@ -2,13 +2,13 @@ const test = require('node:test');
 const assert = require('node:assert');
 const Rules = require('../rules.js');
 
-test('rideTime: distance par les rues à 8 m/s + 2 s par virage, sans plafond', () => {
-  assert.equal(Rules.rideTime(400, 3), 56);
-  assert.equal(Rules.rideTime(1600, 0), 200);
+test('rideTime: distance par les rues à 10,5 m/s + 2 s par virage, sans plafond (#26)', () => {
+  assert.equal(Rules.rideTime(420, 3), 46);
+  assert.equal(Rules.rideTime(2100, 0), 200);
 });
 
 test('rideTime: multiplié par le facteur de Tier et le resserrement du Run', () => {
-  assert.ok(Math.abs(Rules.rideTime(400, 3, 0.75, 0.9) - 37.8) < 1e-9);
+  assert.ok(Math.abs(Rules.rideTime(420, 3, 0.75, 0.9) - 31.05) < 1e-9);
 });
 
 test('fare: 10 $ + 0,08 $ par mètre de rue + 1 $ par virage, arrondi', () => {

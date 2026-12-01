@@ -55,3 +55,10 @@ test('damageFactor: une Part neuve ne pénalise pas, à 100 % elle divise son ef
   assert.equal(Rules.damageFactor(50), 0.75);
   assert.equal(Rules.damageFactor(100), 0.5);
 });
+
+test('crashTimeLoss: un choc retire Damage % ÷ 5 s à la barre de chaque Client à bord (#26)', () => {
+  assert.equal(Rules.crashTimeLoss(Rules.impactDamage(10)), 1);
+  assert.equal(Rules.crashTimeLoss(Rules.impactDamage(40)), 5);
+  assert.equal(Rules.crashTimeLoss(Rules.impactDamage(60)), 10);
+  assert.equal(Rules.crashTimeLoss(0), 0);
+});

@@ -58,5 +58,5 @@ test('the Dispatch radio puts more Clients on the map and raises the shiny chanc
   assert.ok(fx[0].shiny < fx[1].shiny && fx[1].shiny < fx[2].shiny);
   assert.strictEqual(Rules.clientSpawnDelay(8, 0.5, fx[0].clients), Infinity);
   assert.ok(Rules.clientSpawnDelay(8, 0.5, fx[2].clients) < Infinity);
-  assert.ok(Rules.tierOdds(0, fx[2].shiny).shiny > Rules.tierOdds(0).shiny);
+  assert.ok(Rules.tierOdds(fx[2].shiny).shiny > Rules.tierOdds().shiny);
 });

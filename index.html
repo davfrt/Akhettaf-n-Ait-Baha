@@ -136,6 +136,7 @@
       <div><b id="endMoney">0 $</b>Argent gagné</div>
       <div><b id="endRides">0</b>Courses</div>
       <div><b id="endBest">0 $</b>Record</div>
+      <div><b id="endBank">0 $</b>Banque</div>
     </div>
     <div class="newbest" id="newBest">🏆 Nouveau record !</div>
     <button id="replayBtn">Rejouer</button>
@@ -1328,10 +1329,13 @@ const ui = {
   status: $('status'), timer: $('timer'), timerFill: $('timerFill'), money: $('money'), speed: $('speed'),
   hint: $('hint'), hintText: $('hintText'), hintFill: $('hintFill'), flash: $('flash'),
 };
-const BEST_KEY = 'taxiNAitBaha.best';
-function getBest() { try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; } }
-function setBest(v) { try { localStorage.setItem(BEST_KEY, String(v)); } catch {} }
-$('bestTitle').textContent = `Meilleur score : ${getBest()} $`;
+// sauvegarde entre les Runs (Bank, Stars, Upgrades, best Score) ; BEST_KEY = ancien record, encore relu
+const SAVE_KEY = 'taxiNAitBaha.save', BEST_KEY = 'taxiNAitBaha.best';
+function loadSave() { try { return Rules.readSave(localStorage.getItem(SAVE_KEY), localStorage.getItem(BEST_KEY)); } catch { return Rules.readSave(null, null); } }
+function storeSave(s) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch {} }
+let save = loadSave();
+function showSave() { $('bestTitle').textContent = `Meilleur score : ${save.best} $ · Banque : ${save.bank} $`; }
+showSave();
 
 function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id);
@@ -1549,8 +1553,9 @@ function showEnd() {
   game.overAt = performance.now();
   document.body.classList.remove('playing');
   arrow.visible = false;
-  const best = getBest(), isNew = game.money > best;
-  if (isNew) setBest(game.money);
+  const isNew = game.money > save.best;
+  save = Rules.endRun(save, game.money);
+  storeSave(save);
   $('endTitle').textContent = { crash: '💥 Accident !', water: '🌊 Plouf !' }[game.reason] || '⏱ Trop tard !';
   $('endReason').textContent = game.reason === 'crash'
     ? 'Tu as percuté un bâtiment. Le taxi est bon pour la casse.'
@@ -1558,9 +1563,10 @@ function showEnd() {
     : (game.phase === 'pickup' ? 'Le client s\'est lassé d\'attendre et a pris un autre taxi.' : 'Le client n\'est pas arrivé à temps. Il descend sans payer.');
   $('endMoney').textContent = `${game.money} $`;
   $('endRides').textContent = game.rides;
-  $('endBest').textContent = `${Math.max(best, game.money)} $`;
+  $('endBest').textContent = `${save.best} $`;
+  $('endBank').textContent = `${save.bank} $`;
   $('newBest').style.display = isNew && game.money > 0 ? 'block' : 'none';
-  $('bestTitle').textContent = `Meilleur score : ${Math.max(best, game.money)} $`;
+  showSave();
   showScreen('endScreen');
 }
 

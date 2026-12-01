@@ -145,6 +145,9 @@ var Rules = {
     };
   },
 
+  // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
+  navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },
+
   // achat du niveau suivant d'un Upgrade : nouvelle sauvegarde, ou null (inconnu, au max, Bank ou Stars insuffisantes)
   buyUpgrade(save, id) {
     const u = Rules.UPGRADES[id], have = save.upgrades[id] || 0, lv = u && u.levels[have];

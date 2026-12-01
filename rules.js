@@ -173,7 +173,8 @@ var Rules = {
 
   // multiplicateurs des Upgrades achetés (save.upgrades), 1 = sans effet. speed : vitesse max ; grip : braquage
   // et vitesse sur piste / hors route ; brake : freinage ; damage : Damage par choc ; comfort : Rules.tip ; repair : $ par % ;
-  // clients : Clients en attente (Rules.clientSpawnDelay) ; shiny : chance de shiny (Rules.tierOdds)
+  // clients : Clients en attente (Rules.clientSpawnDelay) ; shiny : chance de shiny (Rules.tierOdds) ;
+  // seats : nombre de Clients à bord à la fois (Carpool), pas un multiplicateur
   upgradeEffects(upgrades) {
     const at = (id, v) => v[Math.min(Math.max(0, upgrades[id] | 0), v.length - 1)];   // sauvegarde abîmée : niveau borné
     return {
@@ -185,8 +186,18 @@ var Rules = {
       repair: at('mechanic', [1, 0.8, 0.6]),
       clients: at('dispatch', [1, 1.25, 1.5]),
       shiny: at('dispatch', [1, 1.5, 2]),
+      seats: at('seats', [1, 2, 3]),
     };
   },
+
+  // Carpool (#11) : un Client de plus peut monter tant qu'il reste une place (seats : upgradeEffects().seats)
+  seatFree(aboard, seats) { return aboard < seats; },
+  // Fare d'une dépose faite alors que `others` autres Clients restent à bord : +50 % par Client
+  carpoolFare(fare, others) { return Math.round(fare * (1 + 0.5 * others)); },
+  // barre d'un Client resté à bord après une dépose en Carpool : +20 % du temps alloué, plafonnée à pleine
+  carpoolRefill(timeLeft, timeAllot) { return Math.min(timeAllot, timeLeft + 0.2 * timeAllot); },
+  // Stars d'une dépose : 1 en Carpool (3 si le Client déposé est shiny), aucune s'il était seul à bord
+  carpoolStars(tier, others) { return others > 0 ? (tier === 'shiny' ? 3 : 1) : 0; },
 
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
   navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },

@@ -4,7 +4,7 @@ const Rules = require('../rules.js');
 
 test('with no Upgrade bought, every effect is neutral', () => {
   assert.deepStrictEqual(Rules.upgradeEffects({}),
-    { speed: 1, grip: 1, brake: 1, damage: 1, comfort: 1, repair: 1 });
+    { speed: 1, grip: 1, brake: 1, damage: 1, comfort: 1, repair: 1, clients: 1, shiny: 1 });
 });
 
 test('each Engine level raises the top speed, level 3 the most', () => {
@@ -46,4 +46,13 @@ test('the catalogue has the issue\'s Upgrades and level counts; level 3 of the d
   }
   for (const id of ['seats', 'comfort', 'dispatch', 'mechanic']) assert.strictEqual(U[id].levels.length, 2, id);
   for (const u of Object.values(U)) for (const lv of u.levels) assert.ok(lv.cost > 0 && lv.name);
+});
+
+test('the Dispatch radio puts more Clients on the map and raises the shiny chance, level after level', () => {
+  const fx = [0, 1, 2].map(n => Rules.upgradeEffects({ dispatch: n }));
+  assert.ok(fx[0].clients < fx[1].clients && fx[1].clients < fx[2].clients);
+  assert.ok(fx[0].shiny < fx[1].shiny && fx[1].shiny < fx[2].shiny);
+  assert.strictEqual(Rules.clientSpawnDelay(8, 0.5, fx[0].clients), Infinity);
+  assert.ok(Rules.clientSpawnDelay(8, 0.5, fx[2].clients) < Infinity);
+  assert.ok(Rules.tierOdds(0, fx[2].shiny).shiny > Rules.tierOdds(0).shiny);
 });

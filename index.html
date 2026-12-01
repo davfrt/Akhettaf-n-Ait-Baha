@@ -1258,13 +1258,14 @@ game.damage = freshDamage();
 
 const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-// shortcut: une seule couleur neutre pour les Clients sur les cartes, à remplacer par la couleur du Tier (#10)
-const CLIENT_COLOR = '#35c7e8';
+// couleur de chaque Tier (Rules.TIERS) : minimap, grande carte, zone 3D du Client
+const TIER_COLOR = { green: '#3ddc84', yellow: '#ffd23f', red: '#ff4d4d', shiny: '#e46bff' };
 
 // Le chrono et le Fare de chaque course = distance par les rues + virages (Rules.rideTime / Rules.fare)
 function planRide() {
   const G = city.graph, spots = city.spawnPoints;
-  const timeFor = (d, turns) => Math.round(Math.max(CFG.RIDE_MIN, Rules.rideTime(d, turns, 1, Rules.runTightening(game.rides))));
+  const tier = Rules.rollTier(Math.random(), game.rides, upgradeFx.shiny), color = TIER_COLOR[tier];
+  const timeFor = (d, turns) => Math.round(Math.max(CFG.RIDE_MIN, Rules.rideTime(d, turns, Rules.TIERS[tier].time, Rules.runTightening(game.rides))));
   const prevA = new Int32Array(G.x.length);
   const xz = v => [G.x[v], G.z[v]];
 
@@ -1302,7 +1303,7 @@ function planRide() {
       const start = a.links[0][0] === nodes[0] ? a.links[1][0] : a.links[0][0];
       const path = spotDist(dA, b), turns = Rules.countTurns([start, ...nodes, other].map(xz));
       const route = [[a.zone.x, a.zone.z], ...nodes.map(xz), [b.zone.x, b.zone.z]];   // pour la grande carte
-      return { a, b, place, toA: d1, straight: flat(a.zone, b.zone), path, turns, time: timeFor(path, turns), route, color: CLIENT_COLOR };
+      return { a, b, place, toA: d1, straight: flat(a.zone, b.zone), path, turns, time: timeFor(path, turns), route, tier, color };
     };
     if (wantPlace) {
       const places = shuffle(city.destinations.filter(d => ok(d.spot)));
@@ -1318,7 +1319,7 @@ function planRide() {
   const a = pickups[0] || spots[0], b = spots.find(s => flat(s.zone, a.zone) > 60) || spots[1];
   const straight = flat(a.zone, b.zone);   // pas de chemin connu : on compte large (2 × vol d'oiseau, sans virage)
   return { a, b, straight, path: 2 * straight, turns: 0, time: timeFor(2 * straight, 0),
-    route: [[a.zone.x, a.zone.z], [b.zone.x, b.zone.z]], color: CLIENT_COLOR };
+    route: [[a.zone.x, a.zone.z], [b.zone.x, b.zone.z]], tier, color };
 }
 
 // un Client de plus attend sur la carte, jusqu'à ce qu'on le prenne ; c'est un des piétons (§5), qui rejoint la zone à pied
@@ -1327,18 +1328,19 @@ function spawnClient() {
   const r = planRide();
   r.client = peds.list.length ? peds.assignClient(r.a, r.toA) : null;
   r.marker = freePickupMarker();
+  for (const m of ['beam', 'ring', 'disc']) r.marker.userData[m].material.color.set(r.color);   // zone à la couleur du Tier
   placeMarker(r.marker, r.a.zone.x, r.a.zone.z);
   game.waiting.push(r);
 }
 function spawnClients(dt) {
   game.spawnIn -= dt;
-  while (game.spawnIn <= 0) { spawnClient(); game.spawnIn = Rules.clientSpawnDelay(game.waiting.length); }
+  while (game.spawnIn <= 0) { spawnClient(); game.spawnIn = Rules.clientSpawnDelay(game.waiting.length, Math.random(), upgradeFx.clients); }
 }
 
 function onBoard(r) {
   game.waiting.splice(game.waiting.indexOf(r), 1);
   // moins de 2 en attente : remplacé tout de suite ; on quitte les 8 : le compte à rebours reprend
-  game.spawnIn = Math.min(game.spawnIn, Rules.clientSpawnDelay(game.waiting.length));
+  game.spawnIn = Math.min(game.spawnIn, Rules.clientSpawnDelay(game.waiting.length, Math.random(), upgradeFx.clients));
   game.ride = r;
   game.timeAllot = game.timeLeft = r.time;   // barre pleine, elle file à partir de la montée
   game.hold = 0;
@@ -1350,7 +1352,7 @@ function onBoard(r) {
 }
 
 function onDropoff() {
-  const fare = Rules.fare(game.ride.path, game.ride.turns);
+  const fare = Rules.fare(game.ride.path, game.ride.turns, Rules.TIERS[game.ride.tier].fare);
   const tip = Rules.tip(fare, game.timeLeft, game.timeAllot, upgradeFx.comfort);
   game.money += fare + tip;
   game.rides++;
@@ -1688,7 +1690,7 @@ const bigMap = {
     const dest = r => r.place ? esc(r.place.name) : `à ${Math.round(r.straight)} m`;
     $('mapList').innerHTML = game.waiting.map((r, i) =>
       `<li><b style="background:${r.color}">${i + 1}</b>${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}<br>`
-      + `${Math.round(r.path)} m par les rues · ${Math.round(r.time)} s · ${Rules.fare(r.path, r.turns)} $ · Tier <b style="background:${r.color}"></b></li>`).join('')
+      + `${Math.round(r.path)} m par les rues · ${Math.round(r.time)} s · ${Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare)} $ · Tier <b style="background:${r.color}"></b></li>`).join('')
       + (game.ride ? `<li><b style="background:#ffcc1f">✓</b>À bord : ${game.ride.client ? esc(game.ride.client.name) : 'Client'} → ${dest(game.ride)}</li>` : '');
   },
 };

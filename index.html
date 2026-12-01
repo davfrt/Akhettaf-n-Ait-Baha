@@ -1264,13 +1264,24 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // couleur de chaque Tier (Rules.TIERS) : minimap, grande carte, zone 3D du Client
 const TIER_COLOR = { green: '#3ddc84', yellow: '#ffd23f', red: '#ff4d4d', shiny: '#e46bff' };
 
+// trajet de `a` à `b` par les rues (dA, prevA : dijkstra(G, a.links, prevA)) : l'arête de A, les nœuds de Dijkstra,
+// l'arête de B (virages comptés une fois par course) -> { path, turns, route } (route : pour la grande carte)
+function legInfo(a, b, dA, prevA) {
+  const G = city.graph, xz = v => [G.x[v], G.z[v]];
+  const [end, other] = dA[b.links[0][0]] + b.links[0][1] <= dA[b.links[1][0]] + b.links[1][1] ? [b.links[0][0], b.links[1][0]] : [b.links[1][0], b.links[0][0]];
+  const nodes = Rules.routeNodes(prevA, end);
+  const start = a.links[0][0] === nodes[0] ? a.links[1][0] : a.links[0][0];
+  return { path: spotDist(dA, b), turns: Rules.countTurns([start, ...nodes, other].map(xz)),
+    route: [[a.zone.x, a.zone.z], ...nodes.map(xz), [b.zone.x, b.zone.z]] };
+}
+
 // Le chrono et le Fare de chaque course = distance par les rues + virages (Rules.rideTime / Rules.fare)
-function planRide() {
+// at = { a, tier, taken } : un Client de plus dans un Group (#12), même endroit et même Tier, destination hors `taken`
+function planRide(at) {
   const G = city.graph, spots = city.spawnPoints;
-  const tier = Rules.rollTier(Math.random(), game.rides, upgradeFx.shiny), color = TIER_COLOR[tier];
+  const tier = at ? at.tier : Rules.rollTier(Math.random(), game.rides, upgradeFx.shiny), color = TIER_COLOR[tier];
   const timeFor = (d, turns) => Math.round(Math.max(CFG.RIDE_MIN, Rules.rideTime(d, turns, Rules.TIERS[tier].time, Rules.runTightening(game.rides))));
   const prevA = new Int32Array(G.x.length);
-  const xz = v => [G.x[v], G.z[v]];
 
   // nœuds du graphe proches du taxi
   const src = [];
@@ -1283,12 +1294,12 @@ function planRide() {
 
   // un seul Client en attente par zone : les zones vertes ne se chevauchent pas (ni celle du garage)
   const free = s => [...game.waiting.map(w => w.a), garage.spot].every(o => !o || flat(o.zone, s.zone) > 3 * CFG.ZONE_R);
-  let pickups = shuffle(spots.filter(s => { const d = spotDist(dT, s); return d >= 40 && d <= 220 && free(s); }));
+  let pickups = at ? [at.a] : shuffle(spots.filter(s => { const d = spotDist(dT, s); return d >= 40 && d <= 220 && free(s); }));
   if (!pickups.length) pickups = spots.filter(s => isFinite(spotDist(dT, s)) && spotDist(dT, s) >= 15 && free(s)).sort((a, b) => spotDist(dT, a) - spotDist(dT, b)).slice(0, 10);
 
   // une course sur deux va vers un vrai lieu d'Aït Baha (pharmacie, café, terminus…)
   const wantPlace = city.destinations.length > 0 && Math.random() < 0.5;
-  if (wantPlace) { // clients aussi à portée immédiate (>= 20 m) : sinon les lieux du centre sont souvent hors délai
+  if (wantPlace && !at) { // clients aussi à portée immédiate (>= 20 m) : sinon les lieux du centre sont souvent hors délai
     const near = spots.filter(s => { const d = spotDist(dT, s); return d >= 20 && d < 40 && free(s); });
     pickups = pickups.concat(near);
   }
@@ -1298,14 +1309,9 @@ function planRide() {
   for (const a of pickups.slice(0, wantPlace ? 40 : 12)) {
     const d1 = spotDist(dT, a);
     const dA = dijkstra(G, a.links, prevA.fill(-1));
-    const ok = b => b !== a && isFinite(spotDist(dA, b)) && flat(a.zone, b.zone) >= 60 && spotDist(dA, b) <= CFG.MAX_TRIP;
+    const ok = b => b !== a && !(at && at.taken.includes(b)) && isFinite(spotDist(dA, b)) && flat(a.zone, b.zone) >= 60 && spotDist(dA, b) <= CFG.MAX_TRIP;
     const mk = (b, place = null) => {
-      // trajet A → B par les rues : l'arête de A, les nœuds de Dijkstra, l'arête de B (virages comptés une fois par course)
-      const [end, other] = dA[b.links[0][0]] + b.links[0][1] <= dA[b.links[1][0]] + b.links[1][1] ? [b.links[0][0], b.links[1][0]] : [b.links[1][0], b.links[0][0]];
-      const nodes = Rules.routeNodes(prevA, end);
-      const start = a.links[0][0] === nodes[0] ? a.links[1][0] : a.links[0][0];
-      const path = spotDist(dA, b), turns = Rules.countTurns([start, ...nodes, other].map(xz));
-      const route = [[a.zone.x, a.zone.z], ...nodes.map(xz), [b.zone.x, b.zone.z]];   // pour la grande carte
+      const { path, turns, route } = legInfo(a, b, dA, prevA);
       return { a, b, place, toA: d1, straight: flat(a.zone, b.zone), path, turns, time: timeFor(path, turns), route, tier, color };
     };
     if (wantPlace) {
@@ -1327,30 +1333,61 @@ function planRide() {
 
 // un Client de plus attend sur la carte, jusqu'à ce qu'on le prenne ; c'est un des piétons (§5), qui rejoint la zone à pied
 // (sans piétons chargés, la zone verte reste seule)
+// Group (#12) : 2 ou 3 Clients au même endroit (Rules.groupSize, selon les places du taxi), même Tier, une zone verte,
+// chacun sa destination ; r.group = les membres (null pour un Client seul), r.group[0] = celui qui porte l'icône
 function spawnClient() {
-  const r = planRide();
-  r.client = peds.list.length ? peds.assignClient(r.a, r.toA) : null;
+  const r = planRide(), group = [r], n = Rules.groupSize(upgradeFx.seats);
+  while (group.length < n) group.push(planRide({ a: r.a, tier: r.tier, taken: group.map(m => m.b) }));
+  if (n > 1) groupTimes(group);
   r.marker = freePickupMarker();
   for (const m of ['beam', 'ring', 'disc']) r.marker.userData[m].material.color.set(r.color);   // zone à la couleur du Tier
   placeMarker(r.marker, r.a.zone.x, r.a.zone.z);
-  game.waiting.push(r);
+  group.forEach((m, k) => {
+    m.group = n > 1 ? group : null;
+    m.marker = r.marker;
+    const p = m.client = peds.list.length ? peds.assignClient(r.a, m.toA) : null;
+    if (p && k) {   // les membres attendent côte à côte le long du trottoir, pas les uns dans les autres
+      const o = (k % 2 ? 0.9 : -0.9), x = p.tx + Math.sin(r.a.heading) * o, z = p.tz + Math.cos(r.a.heading) * o;
+      if (!city.nearCollider(x, z, 0.4)) { p.tx = x; p.tz = z; }
+    }
+    game.waiting.push(m);
+  });
+}
+const groupOf = r => r.group || [r];
+// le Group (ou le Client seul) peut monter : une place libre pour chacun, jamais séparé
+const groupFits = r => Rules.seatFree(game.aboard.length, upgradeFx.seats, groupOf(r).length);
+
+// barres d'un Group : temps de chaque Client jusqu'à son arrêt dans l'ordre de dépose le plus court (Rules.dropOrder),
+// toutes partant de la montée ; les autres ordres sont permis, la marge est le +20 % du Carpool (Rules.carpoolRefill)
+function groupTimes(group) {
+  const G = city.graph, tierF = Rules.TIERS[group[0].tier].time, tight = Rules.runTightening(game.rides);
+  const cost = L => Rules.rideTime(L.path, L.turns, tierF, tight);
+  const between = group.map(p => {
+    const prev = new Int32Array(G.x.length).fill(-1), d = dijkstra(G, p.b.links, prev);
+    return group.map(q => (q === p ? 0 : cost(legInfo(p.b, q.b, d, prev))));
+  });
+  const { arrive } = Rules.dropOrder(group.map(cost), between);
+  group.forEach((m, i) => { m.time = Math.round(Math.max(CFG.RIDE_MIN, arrive[i])); });
 }
 function spawnClients(dt) {
   game.spawnIn -= dt;
   while (game.spawnIn <= 0) { spawnClient(); game.spawnIn = Rules.clientSpawnDelay(game.waiting.length, Math.random(), upgradeFx.clients); }
 }
 
+// montée d'un Client seul ou de tout son Group
 function onBoard(r) {
-  game.waiting.splice(game.waiting.indexOf(r), 1);
+  for (const m of groupOf(r)) {
+    game.waiting.splice(game.waiting.indexOf(m), 1);
+    game.aboard.push(m);
+    m.timeAllot = m.timeLeft = m.time;   // barre pleine (trajet de ce Client, groupTimes pour un Group), elle file à partir de la montée
+    if (m.client) peds.board(m.client);
+    m.destMarker = freeDestMarker();
+    placeMarker(m.destMarker, m.b.zone.x, m.b.zone.z);
+  }
   // moins de 2 en attente : remplacé tout de suite ; on quitte les 8 : le compte à rebours reprend
   game.spawnIn = Math.min(game.spawnIn, Rules.clientSpawnDelay(game.waiting.length, Math.random(), upgradeFx.clients));
-  game.aboard.push(r);
-  r.timeAllot = r.timeLeft = r.time;   // barre pleine (trajet direct de ce Client), elle file à partir de la montée
   game.hold = 0;
-  if (r.client) peds.board(r.client);
   r.marker.visible = false;
-  r.destMarker = freeDestMarker();
-  placeMarker(r.destMarker, r.b.zone.x, r.b.zone.z);
   updateStops();
   flash('#3ddc84', 0.25);
 }
@@ -1388,23 +1425,28 @@ function updateRide(dt) {
   for (const r of game.aboard) r.timeLeft = Rules.tickRideTime(r.timeLeft, dt, true);
   if (game.aboard.some(r => r.timeLeft <= 0)) { gameOver('time'); return; }
 
-  // arrêt le plus proche : la destination d'un Client à bord, ou un Client en attente s'il reste une place
+  // arrêt le plus proche : la destination d'un Client à bord, ou un Client (ou Group) en attente s'il a assez de places
   const dTo = z => Math.hypot(z.x - taxi.pos.x, z.z - taxi.pos.z);
   const stops = game.aboard.map(r => ({ r, zone: r.b.zone, drop: true }));
-  if (Rules.seatFree(game.aboard.length, upgradeFx.seats)) for (const r of game.waiting) stops.push({ r, zone: r.a.zone, drop: false });
+  for (const r of game.waiting) if (r === groupOf(r)[0] && groupFits(r)) stops.push({ r, zone: r.a.zone, drop: false });
   const { r, zone: target, drop } = stops.reduce((p, q) => dTo(q.zone) < dTo(p.zone) ? q : p);
   const dist = dTo(target);
   const inZone = dist < CFG.ZONE_R;
   const stopped = Math.abs(taxi.speed) < CFG.STOP_SPEED;
   const need = drop ? CFG.DROP_TIME : CFG.BOARD_TIME;
+  // dans la zone d'un Group qui n'a pas assez de places : « taxi plein », il ne monte pas (jamais séparé)
+  const full = !inZone && game.waiting.find(w => w.group && w === w.group[0] && !groupFits(w) && dTo(w.a.zone) < CFG.ZONE_R);
 
-  // le piéton-client doit être arrivé au bord du trottoir avant de monter (s'il marche encore, il se presse)
-  const cl = r.client, name = cl ? esc(cl.name) : 'Le client';
-  const ready = drop || !cl || cl.role === 'waiting';
-  if (cl && !drop && inZone && stopped && !ready) cl.hurry = true;
+  // le piéton-client doit être arrivé au bord du trottoir avant de monter (s'il marche encore, il se presse) ;
+  // un Group monte quand tous ses membres sont là
+  const late = drop ? [] : groupOf(r).filter(m => m.client && m.client.role !== 'waiting');
+  const name = !drop && r.group ? `Le groupe (${r.group.length})` : r.client ? esc(r.client.name) : 'Le client';
+  const ready = !late.length;
+  if (inZone && stopped) for (const m of late) m.client.hurry = true;
   if (inZone && stopped && ready) game.hold += dt; else game.hold = 0;
-  ui.hint.style.visibility = inZone ? 'visible' : 'hidden';
-  ui.hintText.textContent = !stopped ? 'Arrête-toi dans la zone !' : !ready ? `${name} arrive…`
+  ui.hint.style.visibility = inZone || full ? 'visible' : 'hidden';
+  ui.hintText.textContent = full ? `Taxi plein : ${full.group.length} places pour ce groupe`
+    : !stopped ? 'Arrête-toi dans la zone !' : !ready ? `${name} arrive…`
     : (drop ? `${name} descend…` : `${name} monte…`);
   ui.hintFill.style.width = `${Math.min(1, game.hold / need) * 100}%`;
   if (game.hold >= need) { drop ? onDropoff(r) : onBoard(r); return; }
@@ -1620,7 +1662,15 @@ const minimap = {
       this.drawBlip(g, bx, by, outside ? r * 0.75 : r, color, kind);
       return [bx, by];
     };
-    for (const w of game.waiting) blip(w.a.zone, 7, w.color, 'pickup');
+    // un Group : une icône, numéro 2 ou 3 ; trop peu de places libres (taxi plein) : icône pâle, badge barré
+    for (const w of game.waiting) {
+      if (w !== groupOf(w)[0]) continue;
+      const fits = groupFits(w);
+      g.globalAlpha = fits ? 1 : 0.4;
+      const [sx, sy] = blip(w.a.zone, 7, w.color, 'pickup');
+      g.globalAlpha = 1;
+      if (w.group) this.drawBadge(g, sx + 7, sy - 7, w.group.length, w.color, !fits);
+    }
     // destinations des Clients à bord ; plusieurs (Carpool) : numéro d'ordre de dépose, celui de leur barre de temps
     g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     this.legs.forEach((leg, i) => {
@@ -1650,6 +1700,15 @@ const minimap = {
     for (const route of this.routes) route.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
     g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
     g.strokeStyle = this.color; g.lineWidth = 3.5; g.stroke();
+  },
+
+  // badge d'un Group (#12) : nombre de Clients, couleur du Tier ; full : taxi plein, badge barré de rouge
+  drawBadge(g, x, y, n, color, full) {
+    g.beginPath(); g.arc(x, y, 6.5, 0, Math.PI * 2);
+    g.fillStyle = color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#1b1d24'; g.stroke();
+    g.fillStyle = '#1b1d24'; g.font = '800 10px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(n, x, y + 1);
+    if (full) { g.beginPath(); g.moveTo(x - 6, y + 6); g.lineTo(x + 6, y - 6); g.strokeStyle = '#ff3030'; g.lineWidth = 2.5; g.stroke(); }
   },
 
   drawBlip(g, x, y, r, color, kind) {
@@ -1693,18 +1752,20 @@ const bigMap = {
     g.drawImage(minimap.base, 0, 0);
     g.restore();
     g.lineCap = g.lineJoin = 'round';
-    rides.forEach((r, i) => {
-      const aboard = game.aboard.includes(r), color = aboard ? '#ffcc1f' : r.color;
+    const heads = game.waiting.filter(r => r === groupOf(r)[0]);   // un numéro par Client seul ou par Group
+    rides.forEach(r => {
+      const aboard = game.aboard.includes(r), color = aboard ? '#ffcc1f' : r.color, i = heads.indexOf(r);
       g.beginPath(); r.route.forEach(([x, z], j) => { const [sx, sy] = P(x, z); j ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
       g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
       g.strokeStyle = color; g.lineWidth = 3; g.stroke();
       minimap.drawBlip(g, ...P(r.b.zone.x, r.b.zone.z), 7, color, 'dropoff');
-      if (aboard) return;   // à bord : seule la destination compte
+      if (aboard || i < 0) return;   // à bord : seule la destination compte ; un Group : une seule icône, toutes ses destinations
       const [ax, ay] = P(r.a.zone.x, r.a.zone.z);
       g.beginPath(); g.arc(ax, ay, 11, 0, Math.PI * 2); g.fillStyle = color; g.fill();
       g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
       g.fillStyle = '#1b1d24'; g.font = '800 13px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(i + 1, ax, ay + 1);
+      if (r.group) minimap.drawBadge(g, ax + 10, ay - 10, r.group.length, color, !groupFits(r));
     });
     // taxi : même flèche que sur la minimap, tournée selon son cap
     g.save(); g.translate(...P(taxi.pos.x, taxi.pos.z)); g.rotate(Math.PI - taxi.heading);
@@ -1713,9 +1774,13 @@ const bigMap = {
     g.restore();
 
     const dest = r => r.place ? esc(r.place.name) : `à ${Math.round(r.straight)} m`;
-    $('mapList').innerHTML = game.waiting.map((r, i) =>
-      `<li><b style="background:${r.color}">${i + 1}</b>${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}<br>`
-      + `${Math.round(r.path)} m par les rues · ${Math.round(r.time)} s · ${Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare)} $ · Tier <b style="background:${r.color}"></b></li>`).join('')
+    // un Group : une ligne par Client, temps jusqu'à son arrêt dans l'ordre de dépose le plus court
+    const line = r => `${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}<br>`
+      + `${Math.round(r.path)} m par les rues · ${Math.round(r.time)} s · ${Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare)} $`;
+    $('mapList').innerHTML = heads.map((r, i) =>
+      `<li><b style="background:${r.color}">${i + 1}</b>`
+      + (r.group ? `Groupe de ${r.group.length}${groupFits(r) ? '' : ' · taxi plein'}<br>` : '')
+      + `${groupOf(r).map(line).join('<br>')} · Tier <b style="background:${r.color}"></b></li>`).join('')
       + game.aboard.map(r => `<li><b style="background:#ffcc1f">✓</b>À bord : ${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}</li>`).join('');
   },
 };

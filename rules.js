@@ -108,9 +108,21 @@ var Rules = {
     };
   },
 
-  // fin de Run : le Score part dans la Bank et devient le best Score s'il le dépasse
+  // fin de Run : le Score (argent gagné pendant le Run, sans l'argent de départ) devient le best Score s'il le dépasse ;
+  // la Bank ne bouge pas : l'argent en poche non déposé à la Bank est perdu
   endRun(save, score) {
-    return { ...save, bank: save.bank + score, best: Math.max(save.best, score) };
+    return { ...save, best: Math.max(save.best, score) };
+  },
+
+  // Bank (#19) : dépôt d'une partie de l'argent en poche (arrondi au $, borné à ce qu'on a) -> { save, cash }
+  deposit(save, cash, amount) {
+    const a = Math.min(cash, Math.max(0, Math.round(amount)));
+    return { save: { ...save, bank: save.bank + a }, cash: cash - a };
+  },
+  // entre les Runs : retrait de l'argent de départ du prochain Run, le reste reste à la Bank -> { save, cash }
+  withdraw(save, amount) {
+    const a = Math.min(save.bank, Math.max(0, Math.round(amount)));
+    return { save: { ...save, bank: save.bank - a }, cash: a };
   },
 
   // lieux répartis dans la ville (Garages, Bank) : complète `chosen` jusqu'à n lieux en prenant à chaque fois

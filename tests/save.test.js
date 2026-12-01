@@ -22,9 +22,9 @@ test('readSave: JSON corrompu ou champs invalides -> valeurs par défaut', () =>
   assert.deepStrictEqual(Rules.readSave('null', '40'), { bank: 0, stars: 0, upgrades: {}, best: 40 });
 });
 
-test('endRun: le Score de la Run va dans la Bank et met à jour le best Score', () => {
+test('endRun: la Bank ne bouge pas (l\'argent non déposé est perdu), le Score met à jour le best Score', () => {
   const save = { bank: 100, stars: 1, upgrades: { engine: 1 }, best: 80 };
-  assert.deepStrictEqual(Rules.endRun(save, 50), { bank: 150, stars: 1, upgrades: { engine: 1 }, best: 80 });
-  assert.deepStrictEqual(Rules.endRun(save, 95), { bank: 195, stars: 1, upgrades: { engine: 1 }, best: 95 });
-  assert.equal(save.bank, 100); // la sauvegarde d'origine n'est pas modifiée
+  assert.deepStrictEqual(Rules.endRun(save, 50), { bank: 100, stars: 1, upgrades: { engine: 1 }, best: 80 });
+  assert.deepStrictEqual(Rules.endRun(save, 95), { bank: 100, stars: 1, upgrades: { engine: 1 }, best: 95 });
+  assert.equal(save.best, 80); // la sauvegarde d'origine n'est pas modifiée
 });

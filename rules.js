@@ -136,6 +136,16 @@ var Rules = {
     comfort: { name: 'Confort', levels: [{ name: 'Climatisation', cost: 200 }, { name: 'Sièges', cost: 500 }] },
     dispatch: { name: 'Radio', levels: [{ name: 'Niveau 1', cost: 250 }, { name: 'Niveau 2', cost: 600 }] },
     mechanic: { name: 'Remise mécanicien', levels: [{ name: '−20 %', cost: 150 }, { name: '−40 %', cost: 400 }] },
+    horn: { name: 'Klaxon', levels: [{ name: 'Klaxon', cost: 250 }] },
+  },
+
+  // Klaxon (#14) : utilisable une fois acheté (level > 0) et rechargé
+  HORN_COOLDOWN: 15,
+  hornReady(level, cooldown) { return level > 0 && cooldown <= 0; },
+  // (dx, dz) = position relative au taxi de cap heading : devant (cône de ±60°) et à moins de range m
+  hornAhead(dx, dz, heading, range) {
+    const d = Math.hypot(dx, dz);
+    return d <= range && dx * Math.sin(heading) + dz * Math.cos(heading) >= d * 0.5;
   },
 
   // multiplicateurs des Upgrades achetés (save.upgrades), 1 = sans effet. speed : vitesse max ; grip : braquage

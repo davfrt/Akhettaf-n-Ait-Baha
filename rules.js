@@ -23,5 +23,8 @@ var Rules = {
   endRun(save, score) {
     return { ...save, bank: save.bank + score, best: Math.max(save.best, score) };
   },
+
+  // barre de temps d'un client : ne file qu'une fois à bord (aller le chercher n'est pas chronométré)
+  tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
 };
 if (typeof module !== 'undefined') module.exports = Rules;

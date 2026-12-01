@@ -1,0 +1,30 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const Rules = require('../rules.js');
+
+test('readSave: pas de sauvegarde -> Bank, Stars, best Score à 0, aucun Upgrade', () => {
+  assert.deepStrictEqual(Rules.readSave(null, null), { bank: 0, stars: 0, upgrades: {}, best: 0 });
+});
+
+test('readSave: reprend l\'ancien record (clé best) quand il n\'y a pas encore de sauvegarde', () => {
+  assert.deepStrictEqual(Rules.readSave(null, '120'), { bank: 0, stars: 0, upgrades: {}, best: 120 });
+});
+
+test('readSave: relit une sauvegarde complète', () => {
+  const raw = '{"bank":300,"stars":2,"upgrades":{"engine":1},"best":150}';
+  assert.deepStrictEqual(Rules.readSave(raw, '90'), { bank: 300, stars: 2, upgrades: { engine: 1 }, best: 150 });
+});
+
+test('readSave: JSON corrompu ou champs invalides -> valeurs par défaut', () => {
+  assert.deepStrictEqual(Rules.readSave('{oops', null), { bank: 0, stars: 0, upgrades: {}, best: 0 });
+  assert.deepStrictEqual(Rules.readSave('{"bank":"x","stars":-3,"upgrades":[1],"best":null}', null),
+    { bank: 0, stars: 0, upgrades: {}, best: 0 });
+  assert.deepStrictEqual(Rules.readSave('null', '40'), { bank: 0, stars: 0, upgrades: {}, best: 40 });
+});
+
+test('endRun: le Score de la Run va dans la Bank et met à jour le best Score', () => {
+  const save = { bank: 100, stars: 1, upgrades: { engine: 1 }, best: 80 };
+  assert.deepStrictEqual(Rules.endRun(save, 50), { bank: 150, stars: 1, upgrades: { engine: 1 }, best: 80 });
+  assert.deepStrictEqual(Rules.endRun(save, 95), { bank: 195, stars: 1, upgrades: { engine: 1 }, best: 95 });
+  assert.equal(save.bank, 100); // la sauvegarde d'origine n'est pas modifiée
+});

@@ -136,6 +136,7 @@
       <div><b id="endMoney">0 $</b>Argent gagné</div>
       <div><b id="endRides">0</b>Courses</div>
       <div><b id="endBest">0 $</b>Record</div>
+      <div><b id="endBank">0 $</b>Banque</div>
     </div>
     <div class="newbest" id="newBest">🏆 Nouveau record !</div>
     <button id="replayBtn">Rejouer</button>
@@ -1335,10 +1336,13 @@ const ui = {
   status: $('status'), timer: $('timer'), timerFill: $('timerFill'), money: $('money'), speed: $('speed'),
   hint: $('hint'), hintText: $('hintText'), hintFill: $('hintFill'), flash: $('flash'),
 };
-const BEST_KEY = 'taxiNAitBaha.best';
-function getBest() { try { return Number(localStorage.getItem(BEST_KEY)) || 0; } catch { return 0; } }
-function setBest(v) { try { localStorage.setItem(BEST_KEY, String(v)); } catch {} }
-$('bestTitle').textContent = `Meilleur score : ${getBest()} $`;
+// sauvegarde entre les Runs (Bank, Stars, Upgrades, best Score) ; BEST_KEY = ancien record, encore relu
+const SAVE_KEY = 'taxiNAitBaha.save', BEST_KEY = 'taxiNAitBaha.best';
+function loadSave() { try { return Rules.readSave(localStorage.getItem(SAVE_KEY), localStorage.getItem(BEST_KEY)); } catch { return Rules.readSave(null, null); } }
+function storeSave(s) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch {} }
+let save = loadSave();
+function showSave() { $('bestTitle').textContent = `Meilleur score : ${save.best} $ · Banque : ${save.bank} $`; }
+showSave();
 
 function showScreen(id) {
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id);
@@ -1529,10 +1533,10 @@ function startGame() {
   taxi.root.rotation.set(0, taxi.heading, 0);
   game.money = 0; game.rides = 0; game.shake = 0;
   scene.fog.near = 250; scene.fog.far = 1100;
+  snapCamera();   // avant peds.spawn : aucun piéton n'apparaît dans le champ de la caméra
   peds.spawn(taxi.pos.x, taxi.pos.z);
   traffic.spawn();
   newRide();
-  snapCamera();
   game.state = 'play';
   document.body.classList.add('playing');
   showScreen(null);
@@ -1546,7 +1550,7 @@ function gameOver(reason) {
   game.reason = reason;
   game.dying = reason === 'time' ? 0.9 : 1.3;
   ui.hint.style.visibility = 'hidden';
-  if (reason === 'crash') { game.shake = 1; taxi.speed = 0; flash('#ff3030', 0.55); }
+  if (reason === 'crash' || reason === 'ped') { game.shake = 1; taxi.speed = 0; flash('#ff3030', 0.55); }
   else if (reason === 'water') { game.shake = 0.5; taxi.speed = 0; flash('#3f88c5', 0.6); }
   else flash('#ff3030', 0.35);
 }
@@ -1556,18 +1560,21 @@ function showEnd() {
   game.overAt = performance.now();
   document.body.classList.remove('playing');
   arrow.visible = false;
-  const best = getBest(), isNew = game.money > best;
-  if (isNew) setBest(game.money);
-  $('endTitle').textContent = { crash: '💥 Accident !', water: '🌊 Plouf !' }[game.reason] || '⏱ Trop tard !';
+  const isNew = game.money > save.best;
+  save = Rules.endRun(save, game.money);
+  storeSave(save);
+  $('endTitle').textContent = { crash: '💥 Accident !', water: '🌊 Plouf !', ped: '🚶 Piéton renversé !' }[game.reason] || '⏱ Trop tard !';
   $('endReason').textContent = game.reason === 'crash'
     ? 'Tu as percuté un bâtiment. Le taxi est bon pour la casse.'
+    : game.reason === 'ped' ? `Tu as renversé ${game.victim} à plus de 15 km/h. Ta licence de taxi t'est retirée.`
     : game.reason === 'water' ? 'Le taxi a fini dans l\'oued. Le pont, c\'était plus haut !'
     : 'Le client n\'est pas arrivé à temps. Il descend sans payer.';
   $('endMoney').textContent = `${game.money} $`;
   $('endRides').textContent = game.rides;
-  $('endBest').textContent = `${Math.max(best, game.money)} $`;
+  $('endBest').textContent = `${save.best} $`;
+  $('endBank').textContent = `${save.bank} $`;
   $('newBest').style.display = isNew && game.money > 0 ? 'block' : 'none';
-  $('bestTitle').textContent = `Meilleur score : ${Math.max(best, game.money)} $`;
+  showSave();
   showScreen('endScreen');
 }
 
@@ -1869,17 +1876,20 @@ const peds = {
     p.heading = Math.atan2(p.dirx, p.dirz);
     p.x = p.bx; p.z = p.bz;
   },
+  aimFrustum() { _frustum.setFromProjectionMatrix(_m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); },
   onScreen(x, z) {
     _v.set(x, city.heightAt(x, z) + 1, z);
     return _frustum.containsPoint(_v);
   },
 
-  // début de partie : les piétons à >= 15 m les uns des autres, à moins de 200 m du taxi
+  // début de partie : les piétons à >= 15 m les uns des autres, à 60–200 m du taxi et hors champ (caméra déjà placée)
   spawn(x0, z0) {
     if (!this.list.length) return;
+    camera.updateMatrixWorld();
+    this.aimFrustum();
     const placed = [];
     for (const p of this.list) {
-      const near = (x, z) => Math.hypot(x - x0, z - z0) < PED.SPAWN_R;
+      const near = (x, z) => { const d = Math.hypot(x - x0, z - z0); return d < PED.SPAWN_R && Rules.spawnAllowed(d, this.onScreen(x, z)); };
       const pt = this.randomPoint(p.rnd, (x, z) => near(x, z) && placed.every(([qx, qz]) => Math.hypot(qx - x, qz - z) >= PED.SPAWN_GAP))
         || this.randomPoint(p.rnd, near) || this.randomPoint(p.rnd, () => true);
       this.place(p, pt.e, pt.u);
@@ -2026,16 +2036,24 @@ const peds = {
     p.yo = city.sidewalkAt(p.x, p.z) ? 0.15 : 0;
   },
 
-  // au bout d'une arête : une autre au hasard (jamais celle d'où l'on vient, sauf impasse), traversée 1 fois sur 5
+  // au bout d'une arête : une autre au hasard (jamais celle d'où l'on vient, sauf impasse), traversée 1 fois sur 5,
+  // et seulement si le taxi peut encore s'arrêter avant (sinon le piéton reste sur le trottoir ou fait demi-tour)
   pickNext(p, node, from) {
     const G = this.graph, opts = G.nodes[node].edges;
+    const ok = id => id !== from && (!G.edges[id].crossing || this.crossingSafe(G.edges[id]));
     let nc = 0, nx = 0;
-    for (const id of opts) if (id !== from) { if (G.edges[id].crossing) nx++; else nc++; }
+    for (const id of opts) if (ok(id)) { if (G.edges[id].crossing) nx++; else nc++; }
     if (!nc && !nx) return from;
     const cross = nx > 0 && (nc === 0 || p.rnd() < PED.CROSS_P);
     let k = Math.floor(p.rnd() * (cross ? nx : nc));
-    for (const id of opts) if (id !== from && G.edges[id].crossing === cross && k-- === 0) return id;
+    for (const id of opts) if (ok(id) && G.edges[id].crossing === cross && k-- === 0) return id;
     return from;
+  },
+  // distance de l'avant du taxi au segment de la traversée, comparée à sa distance d'arrêt + 1,5 s
+  crossingSafe(e) {
+    const ax = e.x[0], az = e.z[0], lx = e.x[1] - ax, lz = e.z[1] - az, tx = taxi.pos.x, tz = taxi.pos.z;
+    const t = clamp(((tx - ax) * lx + (tz - az) * lz) / (lx * lx + lz * lz || 1), 0, 1);
+    return Rules.mayStartCrossing(Math.hypot(ax + lx * t - tx, az + lz * t - tz) - taxi.halfL, taxi.speed, CFG.BRAKE);
   },
   advance(p, dist) {
     const G = this.graph;
@@ -2092,7 +2110,7 @@ const peds = {
   update(dt) {
     if (!this.list.length) return;
     this.frame++;
-    _frustum.setFromProjectionMatrix(_m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.aimFrustum();
     const fx = Math.sin(taxi.heading), fz = Math.cos(taxi.heading), rx = fz, rz = -fx, ts = taxi.speed;
     for (const p of this.list) {
       let dx = p.x - taxi.pos.x, dz = p.z - taxi.pos.z, d = Math.hypot(dx, dz);
@@ -2132,16 +2150,19 @@ const peds = {
       }
       p.x = p.bx + p.ox; p.z = p.bz + p.oz;
 
-      // contact : le taxi est arrêté net (renvoyé à sa position précédente), -5 $, le piéton recule d'un pas
+      // contact : le taxi est arrêté net (renvoyé à sa position précédente), le piéton recule d'un pas ;
+      // en marche avant > 15 km/h c'est la fin de la partie, sinon -5 $ (Rules.pedHit)
       dx = p.x - taxi.pos.x; dz = p.z - taxi.pos.z; lf = dx * fx + dz * fz; lr = dx * rx + dz * rz;
       p.hitCD -= dt;
       if (Math.abs(lf) < taxi.halfL + PED.R && Math.abs(lr) < taxi.halfW + PED.R) {
         const s = lr >= 0 ? 1 : -1, push = taxi.halfW + PED.R + 0.3 - Math.abs(lr);
         p.tox = p.ox + rx * s * push; p.toz = p.oz + rz * s * push; p.dodge = 1;
-        if (Math.abs(ts) > 1.5) {
+        const hit = Rules.pedHit(ts);
+        if (hit) {
           taxi.pos.x = taxi.px; taxi.pos.z = taxi.pz; taxi.speed = 0;
           taxi.root.position.x = taxi.pos.x; taxi.root.position.z = taxi.pos.z;
-          if (p.hitCD <= 0 && game.state === 'play') {
+          if (hit === 'gameOver' && game.state === 'play') { p.stumble = 0.5; game.victim = p.name; gameOver('ped'); }
+          else if (p.hitCD <= 0 && game.state === 'play') {
             p.hitCD = 1.5; p.stumble = 0.5;
             game.money = Math.max(0, game.money - PED.PENALTY);
             game.shake = Math.max(game.shake, 0.25);

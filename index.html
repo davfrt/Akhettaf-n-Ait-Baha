@@ -1745,6 +1745,7 @@ function applyVehicle() {
   const [w, l] = taxi.body.userData.size || [size.x, size.z];
   taxi.halfW = w / 2; taxi.halfL = l / 2;
   taxi.root.add(taxi.body);
+  dentBody();   // sur le nouveau modèle
   taxi.camBack = 9 + (taxi.halfL - 1.7) * 4; taxi.camUp = 4.6 + (taxi.halfL - 1.7) * 1.6;   // 9 / 4,6 pour le taxi en boîtes, 11 / 5,4 pour le 3D
 }
 applyVehicle();
@@ -2224,6 +2225,12 @@ const WARN_ICONS = {
 function renderDamage() {
   for (const el of ui.damageParts) el.setAttribute('class', Rules.damageColor(game.damage[el.dataset.part]));   // SVG : className en lecture seule
   ui.damageWarn.innerHTML = Rules.damageWarnings(game.damage).map(w => `<li class="${w.color}">${WARN_ICONS[w.part]}${w.text}</li>`).join('');
+  dentBody();
+}
+// Body (#27) : visuel seulement, la caisse s'écrase un peu (bosses) en jaune, plus en rouge
+function dentBody() {
+  const dent = { green: 0, yellow: 1, red: 2 }[Rules.damageColor(game.damage.body || 0)];
+  taxi.body.scale.set(1 + dent * 0.02, 1 - dent * 0.05, 1 - dent * 0.015);
 }
 
 function gameOver(reason) {

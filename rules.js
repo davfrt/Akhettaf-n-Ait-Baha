@@ -4,22 +4,23 @@ var Rules = {
   // #31 : tout le jeu va GAME_SPEED fois plus vite, mêmes proportions. Vitesses × GAME_SPEED, accélérations × GAME_SPEED²
   // (même distance de freinage en mètres, temps pour atteindre la vitesse max ÷ GAME_SPEED comme tout le reste)
   GAME_SPEED: 1.25,
-  // Fare d'une course : 10 $ + 0,08 $ par mètre de rue + 1 $ par virage, × facteur d'argent du Tier
+  // Fare d'un Ride : 10 $ + 0,08 $ par mètre de rue + 1 $ par virage, × facteur d'argent du Tier
   fare(distance, turns, tierFactor = 1) { return Math.round((10 + distance * 0.08 + turns) * tierFactor); },
   // Tip : jusqu'à 50 % du Fare, proportionnel au remplissage de la barre à la dépose ; comfort > 1 : la barre se vide moins vite
   tip(fare, timeLeft, timeAllot, comfort = 1) {
     const full = Math.max(0, 1 - (1 - timeLeft / timeAllot) / comfort);
     return Math.round(fare * 0.5 * full);
   },
-  // temps alloué à une course (s) : distance par les rues / (10,5 m/s × GAME_SPEED) + 2 s par virage (÷ GAME_SPEED aussi), × Tier, × resserrement du Run
+  // temps alloué à un Ride (s) : distance par les rues / (10,5 m/s × GAME_SPEED) + 2 s par virage (÷ GAME_SPEED aussi), × Tier, × resserrement du Run
   rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / (10.5 * Rules.GAME_SPEED) + turns * 2 / Rules.GAME_SPEED) * tierFactor * tightening; },
   // secondes ajoutées au Ride time (avant Tier et resserrement) selon l'écart entre le cap du taxi à la montée et la
-  // direction du premier tronçon : demi-tour (> 135°) +6 s, de travers (45° à 135°) +3 s, dans le bon sens 0
+  // direction du premier tronçon : demi-tour (> 135°) +6 s, de travers (45° à 135°) +3 s, dans le bon sens 0 ; ÷ GAME_SPEED
+  // comme les secondes par virage de rideTime
   headingBonus(taxiHeading, legHeading) {
     const d = Math.abs(Math.atan2(Math.sin(taxiHeading - legHeading), Math.cos(taxiHeading - legHeading)));
-    return d > Math.PI * 3 / 4 ? 6 : d >= Math.PI / 4 ? 3 : 0;
+    return (d > Math.PI * 3 / 4 ? 6 : d >= Math.PI / 4 ? 3 : 0) / Rules.GAME_SPEED;
   },
-  // resserrement du chrono au fil du Run : 1 pendant les 5 premières courses, puis −1 % par course terminée, plancher 0,7
+  // resserrement du chrono au fil du Run : 1 pendant les 5 premiers Rides, puis −1 % par Ride terminé, plancher 0,7
   runTightening(rides) { return Math.max(0.7, 1 - Math.max(0, rides - 5) / 100); },
   // nœuds du plus court chemin, de la source à `end`, depuis le tableau `prev` de Dijkstra (-1 = source)
   routeNodes(prev, end) {
@@ -101,7 +102,7 @@ var Rules = {
   // couleur d'une Part sur le HUD
   damageColor(pct) { return pct < 40 ? 'green' : pct < 75 ? 'yellow' : 'red'; },
 
-  // #27 : effet de chaque Part sur la conduite à 100 % de Damage (proportionnel en dessous). Body : visuel seulement.
+  // #27 : effet de chaque Part sur la conduite à 100 % de Damage (proportionnel en dessous). Body : aucun effet sur la conduite, visuel seulement (bosses et fumée), cf. Part dans GLOSSARY.
   // speed/accel (Engine), brake/reverse (Brakes) : perte relative ; pull : braquage permanent vers la droite (fraction du volant)
   // En rouge (≥ 75 %) s'ajoutent : coupures moteur (cutPerSec par seconde, cutTime s), braquage parasite ±wobble à vitesse,
   // ±brakePull au freinage
@@ -243,7 +244,7 @@ var Rules = {
 
   tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
 
-  // Tier d'une course : × temps alloué (Rules.rideTime) et × Fare (Rules.fare)
+  // Tier d'un Ride : × temps alloué (Rules.rideTime) et × Fare (Rules.fare)
   TIERS: {
     green: { time: 1.25, fare: 1 },
     yellow: { time: 1.0, fare: 1.5 },
@@ -302,17 +303,17 @@ var Rules = {
   // Vehicles (#23) : vendus au Garage, gardés pour toujours (save.vehicles), save.vehicle = celui qu'on conduit.
   // price $ ; stars : Stars à avoir (pas dépensées) ; speed : × vitesse max ; seats : places max (l'Upgrade Places y monte) ;
   // damage : × Damage par choc ; twist : texte du Garage. Particularités : tilt (penche dans les virages serrés),
-  // noEngine (pas de Part Engine), offroad (pleine vitesse dans le sable), balk (refuse parfois d'avancer, Rules.balk),
+  // noEngine (pas de Part Engine), offroad (× sa vitesse sur route dans le sable : chameau 1, âne 0,75 ; Rules.topSpeed), balk (refuse parfois d'avancer, Rules.balk),
   // spit (crache sur les piétons au lieu de les renverser), jingle (klaxon = musique), siren (klaxon toujours Klaxon fou),
   // grip (× braquage), tip / fare (× Tip / Fare). Valeurs provisoires, réglées avec #25
   VEHICLES: {
     tuktuk: { name: 'Tuk-tuk', price: 0, speed: 0.8, seats: 2, damage: 1.2, tilt: true, twist: 'Penche dans les virages serrés' },
     taxi: { name: 'Petit taxi', price: 1500, speed: 1, seats: 3, damage: 1 },
     grandTaxi: { name: 'Grand taxi', price: 4000, speed: 0.95, seats: 4, damage: 0.8, twist: 'Vieille berline' },
-    donkey: { name: 'Charrette à âne', price: 300, speed: 0.5, seats: 2, damage: 0.5, noEngine: true, offroad: true, balk: true,
+    donkey: { name: 'Charrette à âne', price: 300, speed: 0.5, seats: 2, damage: 0.5, noEngine: true, offroad: 0.75, balk: true,
       twist: 'Pas de moteur, passe dans le sable, refuse parfois d\'avancer' },
     moped: { name: 'Mobylette à side-car', price: 800, speed: 1.15, seats: 1, damage: 1.8 },
-    camel: { name: 'Chameau', price: 2000, speed: 0.7, seats: 2, damage: 0.6, offroad: true, spit: true,
+    camel: { name: 'Chameau', price: 2000, speed: 0.7, seats: 2, damage: 0.6, offroad: 1, spit: true,
       twist: 'Pleine vitesse dans le sable, crache sur les piétons' },
     minibus: { name: 'Vieux minibus', price: 5000, speed: 0.75, seats: 6, damage: 0.7, twist: 'Large : frotte dans les ruelles' },
     iceCream: { name: 'Camion de glaces', price: 3000, speed: 0.85, seats: 2, damage: 1, jingle: true, tip: 1.3, twist: 'Musique, Tip +30 %' },
@@ -328,12 +329,27 @@ var Rules = {
     const p = Rules.pay(save, cash, v.price);
     return { save: { ...p.save, vehicles: [...save.vehicles, id], vehicle: id, damage: { ...save.damage, [id]: Rules.carryDamage() } }, cash: p.cash };
   },
+  // conduire un Vehicle à soi (au Garage), avec ses propres Damage -> nouvelle sauvegarde, ou null s'il n'est pas à soi
+  driveVehicle(save, id) { return save.vehicles.includes(id) ? { ...save, vehicle: id } : null; },
   // effets de conduite du Vehicle conduit : upgradeEffects × ses stats, + ses particularités (voir VEHICLES)
   vehicleEffects(upgrades, id) {
     const v = Rules.VEHICLES[id] || Rules.VEHICLES.tuktuk, fx = Rules.upgradeEffects(upgrades);
     return { ...fx, speed: fx.speed * v.speed, grip: fx.grip * (v.grip || 1), damage: fx.damage * v.damage,
       seats: Math.min(fx.seats, v.seats), tip: v.tip || 1, fare: v.fare || 1,
-      tilt: !!v.tilt, noEngine: !!v.noEngine, offroad: !!v.offroad, balk: !!v.balk, spit: !!v.spit, jingle: !!v.jingle, siren: !!v.siren };
+      tilt: !!v.tilt, noEngine: !!v.noEngine, offroad: v.offroad || 0, balk: !!v.balk, spit: !!v.spit, jingle: !!v.jingle, siren: !!v.siren };
+  },
+  // argent d'une dépose -> { fare, tip } : Fare (Rules.fare) avec le Carpool (others Clients encore à bord) × fare du Vehicle ;
+  // Tip de la barre (Rules.tip, confort) + nearTip (Near miss du Ride), le tout × tip du Vehicle. fx : vehicleEffects
+  dropPay(baseFare, others, timeLeft, timeAllot, fx, nearTip = 0) {
+    const fare = Math.round(Rules.carpoolFare(baseFare, others) * fx.fare);
+    return { fare, tip: Math.round((Rules.tip(fare, timeLeft, timeAllot, fx.comfort) + nearTip) * fx.tip) };
+  },
+  // vitesse max (m/s, avant Damage) : roadV = vitesse max sur route (CFG.MAX_SPEED × fx.speed) ; surface : facteur du
+  // revêtement (SURFACE_FEEL.speed), ou null hors route : sandV (CFG.OFFROAD_SPEED) × Pneus ; rough : piste (× Pneus).
+  // Vehicle offroad : revêtement ignoré sur route, hors route × fx.offroad (chameau pleine vitesse, âne 0,75). fx : vehicleEffects
+  topSpeed(roadV, sandV, surface, rough, fx) {
+    if (surface == null) return fx.offroad ? roadV * fx.offroad : sandV * fx.grip;
+    return fx.offroad ? roadV : roadV * surface * (rough ? fx.grip : 1);
   },
   // charrette à âne : durée (s) d'un refus d'avancer qui commence pendant ce pas de dt s (r ∈ [0, 1) au hasard), ~1 fois par 25 s
   balk(r, dt) { return r < dt / 25 ? 2 : 0; },

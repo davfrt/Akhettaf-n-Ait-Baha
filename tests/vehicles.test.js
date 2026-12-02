@@ -57,7 +57,7 @@ test('vehicleEffects: Upgrades stack on the Vehicle stats; the Seats Upgrade sto
   assert.strictEqual(Rules.vehicleEffects({ seats: 2 }, 'moped').seats, 1);   // 1 place : ni Group ni Carpool
   assert.strictEqual(Rules.vehicleEffects({ tires: 3 }, 'rally').grip, 1.25 * 1.3);
   assert.deepStrictEqual(Rules.vehicleEffects({}, 'taxi'), { ...Rules.upgradeEffects({}), tip: 1, fare: 1,
-    tilt: false, noEngine: false, offroad: false, balk: false, spit: false, jingle: false, siren: false });
+    tilt: false, noEngine: false, offroad: 0, balk: false, spit: false, jingle: false, siren: false });
 });
 
 test('vehicleEffects: twists of the ice cream van, the trolley and the donkey cart', () => {
@@ -82,4 +82,37 @@ test('horn: the ambulance siren always counts as the Klaxon fou', () => {
 test('balk: the donkey refuses to move for 2 s, about once every 25 s', () => {
   assert.strictEqual(Rules.balk(0.0001, 1 / 60), 2);
   assert.strictEqual(Rules.balk(0.5, 1 / 60), 0);
+});
+
+test('dropPay: Vehicle multipliers apply to the Fare and to the whole Tip, Near miss included', () => {
+  const plain = Rules.vehicleEffects({}, 'taxi');
+  assert.deepStrictEqual(Rules.dropPay(40, 0, 10, 10, plain, 3), { fare: 40, tip: 23 });   // 20 $ barre pleine + 3 $ Near miss
+  assert.deepStrictEqual(Rules.dropPay(40, 1, 10, 10, plain), { fare: 60, tip: 30 });       // Carpool +50 %
+  const ice = Rules.vehicleEffects({}, 'iceCream');
+  assert.deepStrictEqual(Rules.dropPay(40, 0, 10, 10, ice, 10), { fare: 40, tip: 39 });     // (20 + 10) × 1,3
+  const trolley = Rules.vehicleEffects({}, 'trolley');
+  assert.deepStrictEqual(Rules.dropPay(40, 0, 0, 10, trolley, 0), { fare: 60, tip: 0 });    // Fare × 1,5, barre vide
+});
+
+test('driveVehicle: switches to an owned Vehicle, keeping every Damage; refuses one not owned', () => {
+  const save = { ...Rules.readSave(null), vehicles: ['tuktuk', 'camel'], damage: { tuktuk: { engine: 30 }, camel: { engine: 5 } } };
+  const s = Rules.driveVehicle(save, 'camel');
+  assert.strictEqual(s.vehicle, 'camel');
+  assert.deepStrictEqual(s.damage, save.damage);
+  assert.strictEqual(save.vehicle, 'tuktuk');   // sauvegarde d'origine intacte
+  assert.strictEqual(Rules.driveVehicle(save, 'rally'), null);
+});
+
+test('topSpeed: off-road is slow, except the camel (full road speed) and the donkey (0.75 of its road speed)', () => {
+  const taxi = Rules.vehicleEffects({}, 'taxi'), camel = Rules.vehicleEffects({}, 'camel'), donkey = Rules.vehicleEffects({}, 'donkey');
+  assert.strictEqual(Rules.topSpeed(20, 7, 1, false, taxi), 20);     // route principale
+  assert.strictEqual(Rules.topSpeed(20, 7, 0.75, true, taxi), 15);   // piste
+  assert.strictEqual(Rules.topSpeed(20, 7, null, true, taxi), 7);    // sable
+  assert.strictEqual(Rules.topSpeed(20, 7, 0.75, true, camel), 20);  // le revêtement ne compte pas
+  assert.strictEqual(Rules.topSpeed(20, 7, null, true, camel), 20);
+  assert.strictEqual(Rules.topSpeed(20, 7, 0.75, true, donkey), 20);
+  assert.strictEqual(Rules.topSpeed(20, 7, null, true, donkey), 15);
+  const tires = Rules.vehicleEffects({ tires: 3 }, 'taxi');          // Pneus : × 1,25 sur piste et dans le sable
+  assert.strictEqual(Rules.topSpeed(20, 8, null, true, tires), 10);
+  assert.strictEqual(Rules.topSpeed(20, 8, 0.8, true, tires), 20);
 });

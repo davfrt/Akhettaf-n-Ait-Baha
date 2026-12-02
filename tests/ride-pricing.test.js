@@ -55,14 +55,14 @@ test('headingBonus: taxi already facing the first leg of the route, no bonus', (
   assert.equal(Rules.headingBonus(0, Math.PI / 4 - 0.01), 0);
 });
 
-test('headingBonus: taxi sideways to the first leg (45° to 135°), +3 s', () => {
-  assert.equal(Rules.headingBonus(0, Math.PI / 2), 3);
-  assert.equal(Rules.headingBonus(Math.PI / 2, -Math.PI / 4 + 0.01), 3);   // 135° minus a hair
-  assert.equal(Rules.headingBonus(0, -Math.PI / 4 - 0.01), 3);        // turning left or right counts the same
+test('headingBonus: taxi sideways to the first leg (45° to 135°), +3 s ÷ GAME_SPEED', () => {
+  assert.equal(Rules.headingBonus(0, Math.PI / 2) * Rules.GAME_SPEED, 3);
+  assert.equal(Rules.headingBonus(Math.PI / 2, -Math.PI / 4 + 0.01) * Rules.GAME_SPEED, 3);   // 135° minus a hair
+  assert.equal(Rules.headingBonus(0, -Math.PI / 4 - 0.01) * Rules.GAME_SPEED, 3);        // turning left or right counts the same
 });
 
-test('headingBonus: taxi facing the opposite way (more than 135°), +6 s', () => {
-  assert.equal(Rules.headingBonus(0, Math.PI), 6);
-  assert.equal(Rules.headingBonus(Math.PI / 2, -Math.PI / 4 - 0.01), 6);   // 135° plus a hair
+test('headingBonus: taxi facing the opposite way (more than 135°), +6 s ÷ GAME_SPEED', () => {
+  assert.equal(Rules.headingBonus(0, Math.PI) * Rules.GAME_SPEED, 6);
+  assert.equal(Rules.headingBonus(Math.PI / 2, -Math.PI / 4 - 0.01) * Rules.GAME_SPEED, 6);   // 135° plus a hair
   assert.equal(Rules.headingBonus(3, -3), 0);   // 3 and −3 rad are only 16° apart across ±π
 });

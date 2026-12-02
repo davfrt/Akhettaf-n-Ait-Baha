@@ -1303,7 +1303,7 @@ const game = {
   spawnIn: 0,    // s avant le prochain Client en attente (Rules.clientSpawnDelay)
   aboard: [],    // Clients à bord (Carpool, jusqu'à upgradeFx.seats), le plus pressé d'abord ; chacun a sa barre timeLeft/timeAllot
   hold: 0, dying: 0, shake: 0, reason: '', overAt: 0,
-  damage: null, // Damage par Part, en % (0 = neuf, 100 = fin du Run) ; remis à neuf par startGame
+  damage: null, // Damage par Part, en % (0 = neuf, 100 = fin du Run) ; gardé d'un Run à l'autre dans save.damage (#25)
 };
 const freshDamage = () => ({ engine: 0, steering: 0, brakes: 0, body: 0 });
 game.damage = freshDamage();
@@ -1947,7 +1947,7 @@ function startGame() {
   taxi.root.rotation.set(0, taxi.heading, 0);
   game.money = 0;   // chaque Run part sans argent en poche (#28) ; la Bank ne sert qu'au Garage
   game.earned = 0; game.rides = 0; game.shake = 0; game.hornCD = 0;
-  game.damage = freshDamage(); renderDamage();
+  game.damage = save.damage; renderDamage();   // #25 : les Damage du Run précédent ne sont pas réparées
   stop.armed = false;   // si le départ est dans un Garage, il faut d'abord en sortir
   scene.fog.near = 250; scene.fog.far = 1100;
   snapCamera();   // avant peds.spawn : aucun piéton n'apparaît dans le champ de la caméra
@@ -1972,6 +1972,7 @@ function damageTaxi(side, kmh) {
   const amount = Rules.impactDamage(kmh) * upgradeFx.damage;   // Carrosserie renforcée
   if (!amount) return;
   game.damage = Rules.hit(game.damage, side, kmh, upgradeFx.damage);
+  save = { ...save, damage: game.damage }; storeSave(save);   // recharger la page ne répare rien (#25)
   renderDamage();
   if (Rules.wrecked(game.damage)) return gameOver('crash');
   for (const r of game.aboard) r.timeLeft = Math.max(0, r.timeLeft - Rules.crashTimeLoss(amount));   // barre vide : updateRide → gameOver('time')
@@ -1988,6 +1989,7 @@ function gameOver(reason) {
   game.state = 'dying';
   game.reason = reason;
   game.dying = reason === 'time' ? 0.9 : 1.3;
+  game.damage = Rules.runEndDamage(game.damage, reason); renderDamage();   // oued : moteur noyé
   ui.hint.style.visibility = 'hidden';
   if (reason === 'crash' || reason === 'ped') { game.shake = 1; taxi.speed = 0; flash('#ff3030', 0.55); }
   else if (reason === 'water') { game.shake = 0.5; taxi.speed = 0; flash('#3f88c5', 0.6); }
@@ -2000,7 +2002,7 @@ function showEnd() {
   document.body.classList.remove('playing');
   arrow.visible = false;
   const isNew = game.earned > save.best, bankBefore = save.bank;
-  save = Rules.endRun(save, game.earned);   // + intérêts de la Bank (#28)
+  save = { ...Rules.endRun(save, game.earned), damage: Rules.carryDamage(game.damage) };   // + intérêts de la Bank (#28) ; Damage gardées (#25)
   storeSave(save);
   $('endTitle').textContent = { crash: '💥 Accident !', water: '🌊 Plouf !', ped: '🚶 Piéton renversé !' }[game.reason] || '⏱ Trop tard !';
   $('endReason').textContent = game.reason === 'crash'
@@ -2114,6 +2116,7 @@ addEventListener('click', e => {
     if (r) { ({ save, cash: game.money } = r); upgradeFx = Rules.upgradeEffects(save.upgrades); storeSave(save); showSave(); }
   } else if (b.dataset.repair) {
     ({ damage: game.damage, save, cash: game.money } = Rules.repair(game.damage, b.dataset.repair, save, game.money, upgradeFx.repair));
+    save = { ...save, damage: game.damage };
     storeSave(save); showSave(); renderDamage();
   }
   renderGarage();

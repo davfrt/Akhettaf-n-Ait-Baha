@@ -83,6 +83,20 @@ var Rules = {
   // le Run s'arrête dès qu'une Part est à 100 %
   wrecked(damage) { return Object.values(damage).some(v => v >= 100); },
 
+  // Damage du Run suivant (#25) : rien n'est réparé en fin de Run, mais une Part à 100 % repart à 90 %
+  // (relu depuis la sauvegarde : une valeur absente ou invalide compte pour 0)
+  PARTS: ['engine', 'steering', 'brakes', 'body'],
+  carryDamage(damage) {
+    const d = {};
+    for (const p of Rules.PARTS) {
+      const v = Number.isFinite(damage?.[p]) && damage[p] > 0 ? damage[p] : 0;
+      d[p] = v >= 100 ? 90 : v;
+    }
+    return d;
+  },
+  // Damage à la fin du Run : tomber dans l'oued noie le moteur (Engine à 100 %)
+  runEndDamage(damage, reason) { return reason === 'water' ? { ...damage, engine: 100 } : damage; },
+
   // couleur d'une Part sur le HUD
   damageColor(pct) { return pct < 40 ? 'green' : pct < 75 ? 'yellow' : 'red'; },
 
@@ -126,6 +140,35 @@ var Rules = {
     return dist > v * v / (2 * brake) + v * 1.5;
   },
 
+  // Near miss (#24) contre une voiture ou un piéton, une image après l'autre. state : null, 'close' (à hauteur, tout près,
+  // assez vite), 'pay' (dépassé sans contact : à payer, une fois), 'spent' (payé ou touché, jusqu'à 5 m de distance).
+  // gap : jour sur le côté (m) ; along : distance au-delà de l'avant/l'arrière du taxi (m, <= 0 : à hauteur) ;
+  // speed en m/s, marche avant au-dessus de 35 km/h × GAME_SPEED ; touched : contact pendant cette image
+  nearMiss(state, gap, along, speed, touched) {
+    if (touched) return 'spent';
+    if (state === 'pay' || state === 'spent') return gap > 5 || along > 5 ? null : 'spent';
+    if (along <= 0 && gap > 0 && gap < 1.2 && speed > 35 / 3.6 * Rules.GAME_SPEED) return 'close';
+    return state === 'close' ? (along > 0 ? 'pay' : 'close') : null;
+  },
+  // bonus ajouté au Tip par un Near miss : 1 $ par 10 km/h (de référence, vitesse ÷ GAME_SPEED)
+  nearMissTip(speed) { return Math.round(Math.abs(speed) * 3.6 / Rules.GAME_SPEED / 10); },
+
+  // caméra de vitesse (#24, rien ne change dans les règles) : de 20 km/h à la vitesse max (17 m/s, × GAME_SPEED),
+  // le champ passe de 65° à 77°, la caméra descend de 0,8 m et les traits de vitesse apparaissent (0 à 1)
+  speedCam(speed) {
+    const lo = 20 / 3.6 * Rules.GAME_SPEED, hi = 17 * Rules.GAME_SPEED;
+    const k = Math.min(1, Math.max(0, (Math.abs(speed) - lo) / (hi - lo)));
+    return { fov: 65 + 12 * k, drop: 0.8 * k, streaks: k };
+  },
+
+  // réactions des Clients (#24) : r = valeur aléatoire injectée dans [0, 1)
+  CLIENT_LINES: {
+    cheer: ['Yallah, plus vite !', 'Waouh, quel chauffeur !', 'Bravo, ça passe !', 'Comme au rallye !'],
+    complain: ['Doucement, enfin !', 'Aïe ! Mon dos…', 'On veut arriver vivants !', 'Tu conduis un taxi ou un tracteur ?'],
+    giveUp: ['Tant pis, je marche.', 'J\'ai attendu assez !', 'Je prends le bus.'],
+  },
+  clientLine(kind, r) { const l = Rules.CLIENT_LINES[kind]; return l[Math.min(l.length - 1, Math.floor(r * l.length))]; },
+
   // un piéton n'apparaît jamais à moins de 60 m du taxi ni sous les yeux du joueur
   spawnAllowed(dist, inView) { return dist >= 60 && !inView; },
 
@@ -141,6 +184,7 @@ var Rules = {
       stars: num(s.stars),
       upgrades: s.upgrades && typeof s.upgrades === 'object' && !Array.isArray(s.upgrades) ? s.upgrades : {},
       best: Math.max(num(s.best), num(Number(legacyBest))),
+      damage: Rules.carryDamage(s.damage),   // shortcut: un seul taxi, à passer par Vehicle avec #23
     };
   },
 
@@ -210,6 +254,9 @@ var Rules = {
     if (waiting < 2) return 0;
     return 10 + r * (waiting < 4 ? 5 : 30);
   },
+
+  // patience d'un Client en attente (#24) : 90 s (shiny 45 s) ; -> part de patience restante, de 1 à 0 (0 : il s'en va)
+  patienceLeft(waited, tier) { return Math.max(0, 1 - waited / (tier === 'shiny' ? 45 : 90)); },
 
   // Garage : réparer une Part coûte perPct $ par % (arrondi au $ supérieur), payé avec l'argent en poche puis la Bank (#28) ;
   // s'ils ne suffisent pas, la Part est réparée d'autant que l'argent le permet. -> { damage, save, cash }

@@ -1,25 +1,26 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const Rules = require('../rules.js');
+const NEW = { engine: 0, steering: 0, brakes: 0, body: 0 };   // taxi neuf (#25)
 
 test('readSave: pas de sauvegarde -> Bank, Stars, best Score à 0, aucun Upgrade', () => {
-  assert.deepStrictEqual(Rules.readSave(null, null), { bank: 0, stars: 0, upgrades: {}, best: 0 });
+  assert.deepStrictEqual(Rules.readSave(null, null), { bank: 0, stars: 0, upgrades: {}, best: 0, damage: NEW });
 });
 
 test('readSave: reprend l\'ancien record (clé best) quand il n\'y a pas encore de sauvegarde', () => {
-  assert.deepStrictEqual(Rules.readSave(null, '120'), { bank: 0, stars: 0, upgrades: {}, best: 120 });
+  assert.deepStrictEqual(Rules.readSave(null, '120'), { bank: 0, stars: 0, upgrades: {}, best: 120, damage: NEW });
 });
 
 test('readSave: relit une sauvegarde complète', () => {
   const raw = '{"bank":300,"stars":2,"upgrades":{"engine":1},"best":150}';
-  assert.deepStrictEqual(Rules.readSave(raw, '90'), { bank: 300, stars: 2, upgrades: { engine: 1 }, best: 150 });
+  assert.deepStrictEqual(Rules.readSave(raw, '90'), { bank: 300, stars: 2, upgrades: { engine: 1 }, best: 150, damage: NEW });
 });
 
 test('readSave: JSON corrompu ou champs invalides -> valeurs par défaut', () => {
-  assert.deepStrictEqual(Rules.readSave('{oops', null), { bank: 0, stars: 0, upgrades: {}, best: 0 });
+  assert.deepStrictEqual(Rules.readSave('{oops', null), { bank: 0, stars: 0, upgrades: {}, best: 0, damage: NEW });
   assert.deepStrictEqual(Rules.readSave('{"bank":"x","stars":-3,"upgrades":[1],"best":null}', null),
-    { bank: 0, stars: 0, upgrades: {}, best: 0 });
-  assert.deepStrictEqual(Rules.readSave('null', '40'), { bank: 0, stars: 0, upgrades: {}, best: 40 });
+    { bank: 0, stars: 0, upgrades: {}, best: 0, damage: NEW });
+  assert.deepStrictEqual(Rules.readSave('null', '40'), { bank: 0, stars: 0, upgrades: {}, best: 40, damage: NEW });
 });
 
 test('endRun: la Bank gagne 5 % d\'intérêts, le Score met à jour le best Score', () => {

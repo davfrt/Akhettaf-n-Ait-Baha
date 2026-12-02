@@ -3014,13 +3014,13 @@ try {
   city = buildCityFromData(data, scene);
   if (!city.spawnPoints.length) throw new Error('aucun point de prise en charge dans city.json');
   minimap.init(data);
-  // 5 Garages : les stations-service d'OSM, complétées par les points de prise en charge les plus éloignés des autres lieux ;
-  // puis 3 Banks (#28) : les banques d'OSM, complétées de même (loin des Garages et des autres Banks)
+  // 7 Garages : les stations-service d'OSM, complétées par les points de prise en charge les plus éloignés des autres lieux ;
+  // puis 5 Banks (#28) : les banques d'OSM, complétées de même (loin des Garages et des autres Banks)
   const spotOf = new Map(city.spawnPoints.map(s => [s.zone, s])), zones = city.spawnPoints.map(s => s.zone);
   const osm = kind => [...new Set(city.destinations.filter(d => d.kind === kind).map(d => d.spot.zone))];
-  const garages = Rules.spreadOut(zones, osm('fuel').slice(0, 5), 5);
-  const all = Rules.spreadOut(zones, [...garages, ...osm('bank').filter(z => !garages.includes(z)).slice(0, 3)], 8);
-  all.forEach((z, i) => places.push({ kind: i < 5 ? 'garage' : 'bank', spot: spotOf.get(z) }));
+  const garages = Rules.spreadOut(zones, osm('fuel').slice(0, 7), 7);
+  const all = Rules.spreadOut(zones, [...garages, ...osm('bank').filter(z => !garages.includes(z)).slice(0, 5)], 12);
+  all.forEach((z, i) => places.push({ kind: i < 7 ? 'garage' : 'bank', spot: spotOf.get(z) }));
   for (const p of places) placeMarker(makeMarker(PLACE[p.kind].color), p.spot.zone.x, p.spot.zone.z);
   traffic.init();
   if (npcOk) peds.init(data);

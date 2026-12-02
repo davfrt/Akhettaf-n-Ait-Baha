@@ -15,7 +15,7 @@ The money earned during a single **Run** (every **Run** starts with no cash).
 _Avoid_: Best, high score (the best score is just the highest **Score**)
 
 **Bank**:
-One of three places in the city, and the money kept there across **Runs**. During a **Run** the player stops at any of them with an empty taxi to deposit some or all of the cash in hand; cash not deposited is lost when the **Run** ends. At the end of each **Run** the balance earns 5 % interest (rounded down). It is spent only in a **Garage**, after the cash in hand; it is never withdrawn.
+One of five places in the city, and the money kept there across **Runs**. During a **Run** the player stops at any of them with an empty taxi to deposit some or all of the cash in hand; cash not deposited is lost when the **Run** ends. At the end of each **Run** the balance earns 5 % interest (rounded down). It is spent only in a **Garage**, after the cash in hand; it is never withdrawn.
 _Avoid_: Wallet, savings
 
 **Upgrade**:
@@ -23,7 +23,7 @@ A permanent improvement to the taxi or its equipment, bought in a **Garage** dur
 _Avoid_: Perk, power-up
 
 **Garage**:
-One of five places in the city where the player repairs **Damage** and buys **Upgrades**, paid with the cash in hand first, then the **Bank** for the rest.
+One of seven places in the city where the player repairs **Damage** and buys **Upgrades**, paid with the cash in hand first, then the **Bank** for the rest.
 _Avoid_: Shop, workshop
 
 ### Rides

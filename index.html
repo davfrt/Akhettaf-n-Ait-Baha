@@ -1456,7 +1456,7 @@ const game = {
   waiting: [],   // Clients en attente sur la carte (2 à 8), chacun une course de planRide
   spawnIn: 0,    // s avant le prochain Client en attente (Rules.clientSpawnDelay)
   aboard: [],    // Clients à bord (Carpool, jusqu'à upgradeFx.seats), le plus pressé d'abord ; chacun a sa barre timeLeft/timeAllot
-  hold: 0, dying: 0, shake: 0, reason: '', overAt: 0,
+  hold: 0, boarding: null, dying: 0, shake: 0, reason: '', overAt: 0,
   damage: null, // Damage par Part, en % (0 = neuf, 100 = fin du Run) ; gardé d'un Run à l'autre dans save.damage (#25)
 };
 const freshDamage = () => ({ engine: 0, steering: 0, brakes: 0, body: 0 });
@@ -1571,7 +1571,7 @@ function spawnClient() {
 }
 
 // patience (#24) : chaque Client (ou Group) en attente a 90 s, shiny 45 s (Rules.patienceLeft) ; à 0, il repart à pied
-// (pas pendant une montée en cours)
+// (pas pendant sa propre montée en cours : game.boarding)
 function updatePatience(dt) {
   for (const r of game.waiting.filter(w => w === groupOf(w)[0])) {
     const k = Rules.patienceLeft(r.waited += dt, r.tier), P = r.marker.userData.patience;
@@ -1579,7 +1579,7 @@ function updatePatience(dt) {
     P.quaternion.copy(camera.quaternion);
     P.geometry.setDrawRange(0, 6 * Math.ceil(48 * k));
     P.material.color.setHSL(0.33 * k, 0.9, 0.55);
-    if (k > 0 || game.hold > 0) continue;
+    if (k > 0 || game.boarding === r) continue;
     for (const m of groupOf(r)) {
       game.waiting.splice(game.waiting.indexOf(m), 1);
       if (m.client) Object.assign(m.client, { role: 'leaving', tx: m.client.x, tz: m.client.z, hurry: false });
@@ -1687,6 +1687,7 @@ function updateRide(dt) {
   const ready = !late.length;
   if (inZone && stopped) for (const m of late) m.client.hurry = true;
   if (inZone && stopped && ready) game.hold += dt; else game.hold = 0;
+  game.boarding = game.hold > 0 && !drop ? r : null;   // seul ce Client (ou Group) attend sans s'en aller
   ui.hint.style.visibility = inZone || full ? 'visible' : 'hidden';
   ui.hintText.textContent = full ? `Taxi plein : ${full.group.length} places pour ce groupe`
     : !stopped ? 'Arrête-toi dans la zone !' : !ready ? `${name} arrive…`

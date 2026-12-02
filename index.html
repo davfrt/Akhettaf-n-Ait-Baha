@@ -216,7 +216,7 @@
   <div class="card">
     <h2>🔧 Garage</h2>
     <p class="sub">Payé avec l'argent en poche d'abord, puis la Banque.<br>En poche : <b id="garageMoney">0 $</b> · À la Banque : <b id="garageBank">0 $</b></p>
-    <div class="shop"><h3>Réparations</h3><div id="repairList"></div><h3>Améliorations</h3><div id="garageShop"></div></div>
+    <div class="shop"><h3>Véhicules</h3><div id="vehicleList"></div><h3>Réparations</h3><div id="repairList"></div><h3>Améliorations</h3><div id="garageShop"></div></div>
     <button id="garageLeave">Repartir</button>
   </div>
 </div>
@@ -1109,11 +1109,89 @@ function buildTaxi() {
   return g;
 }
 
+// #23 : les autres Vehicles en boîtes, comme le taxi (aucun fichier à charger : le jeu doit marcher en file://) ;
+// avant = +z, roues posées en y = 0. L'encombrement (collisions) est mesuré sur le modèle (applyVehicle)
+function buildVehicle(id) {
+  if (id === 'taxi') return buildTaxi();
+  const g = new THREE.Group(), mats = {};
+  g.userData.wheels = []; g.userData.frontWheels = [];
+  const box = (w, h, l, color, x, y, z) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mats[color] || (mats[color] = new THREE.MeshLambertMaterial({ color })));
+    o.position.set(x, y, z); o.castShadow = true; g.add(o); return o;
+  };
+  const wheel = (r, x, z) => {
+    const pivot = new THREE.Group(); pivot.position.set(x, r, z); g.add(pivot);
+    const geo = new THREE.CylinderGeometry(r, r, 0.25, 12); geo.rotateZ(Math.PI / 2);
+    const w = new THREE.Mesh(geo, mats.wheel || (mats.wheel = new THREE.MeshLambertMaterial({ color: 0x23262e })));
+    w.castShadow = true; pivot.add(w); g.userData.wheels.push(w);
+    if (z > 0) g.userData.frontWheels.push(pivot);
+  };
+  const legs = (w, l, h, color) => { for (const x of [-w, w]) for (const z of [-l, l]) box(0.18, h, 0.18, color, x, h / 2, z); };
+  const car = (w, l, h, color, glassH = 0.5) => {   // berline / fourgon : caisse, vitres, phares, 4 roues
+    box(w, h, l, color, 0, 0.35 + h / 2, 0);
+    box(w - 0.1, glassH, l * 0.5, 0x6fa8d6, 0, 0.35 + h + glassH / 2, -l * 0.08);
+    box(w - 0.08, 0.08, l * 0.5 + 0.02, color, 0, 0.35 + h + glassH + 0.04, -l * 0.08);
+    for (const x of [-w * 0.32, w * 0.32]) { box(0.3, 0.15, 0.05, 0xfffbe0, x, 0.55, l / 2 + 0.01); box(0.3, 0.13, 0.05, 0xff3030, x, 0.55, -l / 2 - 0.01); }
+    for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) for (const z of [l * 0.32, -l * 0.32]) wheel(0.36, x, z);
+  };
+  ({
+    tuktuk() {   // cabine verte à 3 roues, toit noir sur montants
+      box(1.3, 0.55, 2.4, 0x2e9e5b, 0, 0.6, -0.1);
+      box(1.35, 0.06, 2.0, 0x1b1d24, 0, 1.85, -0.25);
+      for (const x of [-0.6, 0.6]) for (const z of [0.7, -1.2]) box(0.06, 1.0, 0.06, 0x1b1d24, x, 1.35, z);
+      box(1.1, 0.5, 0.05, 0x6fa8d6, 0, 1.25, 0.75);
+      box(0.4, 0.15, 0.05, 0xfffbe0, 0, 0.75, 1.11);
+      wheel(0.3, 0, 0.9); wheel(0.3, -0.62, -0.8); wheel(0.3, 0.62, -0.8);
+    },
+    grandTaxi() { car(1.85, 4.7, 0.6, 0xe8dcc0); box(0.7, 0.22, 0.3, 0x2c6fbf, 0, 1.6, -0.3); },
+    donkey() {   // âne gris devant une charrette en bois à 2 grandes roues
+      box(1.5, 0.35, 1.8, 0x8a5a33, 0, 0.75, -0.9); box(1.5, 0.3, 0.06, 0x8a5a33, 0, 1.05, -1.8);
+      wheel(0.5, -0.82, -0.9); wheel(0.5, 0.82, -0.9);
+      for (const x of [-0.35, 0.35]) box(0.07, 0.07, 1.4, 0x6b4426, x, 0.85, 0.6);
+      box(0.5, 0.55, 1.1, 0x8c8c8c, 0, 1.0, 0.8); legs(0.17, 0.4, 0.75, 0x6e6e6e);
+      box(0.3, 0.5, 0.3, 0x8c8c8c, 0, 1.45, 1.35); box(0.26, 0.26, 0.45, 0x8c8c8c, 0, 1.6, 1.6);
+      for (const x of [-0.1, 0.1]) box(0.07, 0.35, 0.07, 0x6e6e6e, x, 1.9, 1.4);
+    },
+    moped() {   // mobylette rouge + side-car à droite
+      box(0.25, 0.4, 1.6, 0xc0392b, -0.35, 0.6, 0); box(0.45, 0.12, 0.6, 0x1b1d24, -0.35, 0.88, -0.2);
+      box(0.6, 0.06, 0.06, 0x23262e, -0.35, 1.2, 0.65); box(0.06, 0.45, 0.06, 0x23262e, -0.35, 0.95, 0.7);
+      wheel(0.3, -0.35, 0.65); wheel(0.3, -0.35, -0.65);
+      box(0.75, 0.45, 1.4, 0xd9d0b8, 0.35, 0.55, 0); box(0.6, 0.08, 0.8, 0x6b4426, 0.35, 0.8, -0.15); wheel(0.25, 0.7, 0);
+    },
+    camel() {   // chameau : pattes, bosse, selle, long cou
+      legs(0.3, 0.75, 1.3, 0xb8894e);
+      box(0.8, 0.8, 2.0, 0xc89b5c, 0, 1.7, 0); box(0.6, 0.5, 0.8, 0xc89b5c, 0, 2.3, -0.1);
+      box(0.6, 0.12, 0.7, 0xb03030, 0, 2.15, -0.75);
+      box(0.3, 0.9, 0.3, 0xc89b5c, 0, 2.25, 1.15); box(0.3, 0.3, 0.6, 0xc89b5c, 0, 2.7, 1.35);
+    },
+    minibus() { car(2.3, 6.2, 1.2, 0xf2f2f2, 0.55); box(2.32, 0.2, 6.22, 0x2c6fbf, 0, 1.1, 0); },
+    iceCream() {   // fourgon blanc, bande rose, cornet sur le toit
+      car(2.0, 4.6, 1.1, 0xfafafa, 0.5); box(2.02, 0.25, 4.62, 0xff7eb6, 0, 1.0, 0);
+      box(0.35, 0.5, 0.35, 0xe0a050, 0, 2.25, -0.5); box(0.5, 0.35, 0.5, 0xffd6e8, 0, 2.65, -0.5);
+    },
+    ambulance() {   // fourgon blanc, bande rouge, rampe de gyrophares bleus
+      car(2.0, 4.8, 1.1, 0xf4f4f4, 0.5); box(2.02, 0.22, 4.82, 0xd62828, 0, 1.0, 0);
+      box(1.2, 0.15, 0.3, 0x2f6fff, 0, 2.08, 0.6);
+    },
+    rally() {   // basse, bleue à bande blanche, aileron
+      car(1.85, 4.2, 0.45, 0x1f5fbf, 0.4); box(0.35, 0.47, 4.22, 0xffffff, 0, 0.58, 0);
+      box(1.7, 0.06, 0.35, 0x1b1d24, 0, 1.35, -1.95); for (const x of [-0.6, 0.6]) box(0.06, 0.4, 0.06, 0x1b1d24, x, 1.12, -1.95);
+    },
+    trolley() {   // caddie : panier gris, poignée rouge, 4 petites roulettes
+      box(0.75, 0.6, 1.1, 0xb7bcc4, 0, 0.75, 0.05); box(0.65, 0.04, 1.0, 0x8a9099, 0, 0.47, 0.05);
+      box(0.75, 0.06, 0.06, 0xd62828, 0, 1.15, -0.6); for (const x of [-0.35, 0.35]) box(0.05, 0.55, 0.05, 0x8a9099, x, 0.2, 0);
+      for (const x of [-0.3, 0.3]) for (const z of [0.45, -0.4]) wheel(0.1, x, z);
+    },
+  })[id]();
+  return g;
+}
+
 const taxi = { pos: new THREE.Vector3(), heading: 0, speed: 0, steer: 0, onRoad: true, pitch: 0, roll: 0, body: buildTaxi(), root: new THREE.Group(),
-  cut: 0, braking: false, brakePull: 0, wob: 0, wobT: 0,   // effets aléatoires des Damage en rouge (#27)
+  cut: 0, balk: 0, braking: false, brakePull: 0, wob: 0, wobT: 0,   // effets aléatoires des Damage en rouge (#27)
   halfW: CFG.CAR_W / 2, halfL: CFG.CAR_L / 2, camBack: 9, camUp: 4.6 };
 
-// Taxi 3D (Higgsfield, SAM 3D) : remplace le taxi en boîtes ; en cas d'échec on garde les boîtes
+// Taxi 3D (Higgsfield, SAM 3D) : remplace le petit taxi en boîtes ; en cas d'échec on garde les boîtes
+let taxiGLB = null;
 const TAXI_LENGTH = 4.4;
 async function loadTaxiModel() {
   try {
@@ -1143,13 +1221,10 @@ async function loadTaxiModel() {
     const body = new THREE.Group();
     body.add(model);
     body.userData.wheels = []; body.userData.frontWheels = [];
-    taxi.root.remove(taxi.body);
-    taxi.body = body;
-    taxi.root.add(body);
     const fin = box.getSize(new THREE.Vector3());
-    taxi.halfL = fin.z / 2;
-    taxi.halfW = Math.min(fin.x, 2.0) / 2;   // rétroviseurs exclus de la collision
-    taxi.camBack = 11; taxi.camUp = 5.4;
+    body.userData.size = [Math.min(fin.x, 2.0), fin.z];   // rétroviseurs exclus de la collision
+    taxiGLB = body;   // le petit taxi (#23) : remplace les boîtes seulement s'il est conduit
+    if (save.vehicle === 'taxi') applyVehicle();
     console.info(`[taxi] modèle 3D chargé : ${fin.x.toFixed(2)} × ${fin.y.toFixed(2)} × ${fin.z.toFixed(2)} m`);
     return true;
   } catch (e) {
@@ -1223,12 +1298,17 @@ function updateTaxi(dt) {
   const dmg = game.damage, boost = upgradeFx, hurt = Rules.damageDrive(dmg);   // #27 : effet de chaque Part abîmée
   // Upgrades : Moteur = vitesse max sur route ; Pneus = moins ralenti sur piste et hors route
   const rough = !taxi.onRoad || nr.seg.road._cls === R_TRACK;
-  const vmax = (taxi.onRoad ? CFG.MAX_SPEED * boost.speed * feel.speed : CFG.OFFROAD_SPEED) * (rough ? boost.grip : 1) * hurt.speed;
+  // âne, chameau (#23) : pleine vitesse dans le sable et sur les pistes
+  const vmax = (boost.offroad ? CFG.MAX_SPEED * boost.speed : (taxi.onRoad ? CFG.MAX_SPEED * boost.speed * feel.speed : CFG.OFFROAD_SPEED) * (rough ? boost.grip : 1)) * hurt.speed;
   // Engine en rouge : coupures de puissance aléatoires
   taxi.cut = taxi.cut > 0 ? taxi.cut - dt : Rules.powerCut(dmg.engine, Math.random(), dt);
+  // charrette à âne (#23) : l'âne refuse parfois d'avancer 2 s et s'arrête
+  if (taxi.balk > 0) taxi.balk -= dt;
+  else if (boost.balk && Math.abs(taxi.speed) > 1 && (taxi.balk = Rules.balk(Math.random(), dt))) floatText('🫏 Hi-han !', 'L\'âne refuse d\'avancer', 'bad');
 
   let acc = 0;
-  if (up && !(taxi.cut > 0)) acc += CFG.ACCEL * hurt.accel;
+  if (up && !(taxi.cut > 0) && !(taxi.balk > 0)) acc += CFG.ACCEL * hurt.accel;
+  if (taxi.balk > 0) taxi.speed *= 1 - Math.min(1, 3 * dt);
   const braking = down && taxi.speed > 0.5;
   if (braking && !taxi.braking) taxi.brakePull = Rules.brakePull(dmg.brakes, Math.random());   // Brakes en rouge : côté tiré à chaque coup de frein
   taxi.braking = braking;
@@ -1284,7 +1364,7 @@ function updateTaxi(dt) {
   taxi.root.position.set(taxi.pos.x, taxi.root.position.y + (yTarget - taxi.root.position.y) * Math.min(1, 25 * dt), taxi.pos.z);
   if (Math.abs(yTarget - taxi.root.position.y) > 2) taxi.root.position.y = yTarget;
   taxi.root.rotation.set(taxi.pitch, taxi.heading, taxi.roll);
-  taxi.body.rotation.z = -taxi.steer * f * 0.06;
+  taxi.body.rotation.z = -taxi.steer * f * (boost.tilt ? 0.06 + 0.25 * Math.min(1, Math.abs(taxi.speed) / CFG.MAX_SPEED) : 0.06);   // tuk-tuk (#23) : penche dans les virages serrés
   taxi.body.rotation.x = -clamp(acc, -20, 20) * 0.0025;
   taxi.body.position.y = taxi.onRoad ? 0 : Math.sin(performance.now() / 45) * 0.03 * Math.min(1, Math.abs(taxi.speed));
   for (const w of taxi.body.userData.wheels) w.rotation.x += taxi.speed * dt / 0.36;
@@ -1564,8 +1644,8 @@ function updateStops() {
 function onDropoff(r) {
   game.aboard.splice(game.aboard.indexOf(r), 1);
   const others = game.aboard.length;   // Carpool : d'autres Clients restent à bord
-  const fare = Rules.carpoolFare(Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare), others);
-  const tip = Rules.tip(fare, r.timeLeft, r.timeAllot, upgradeFx.comfort) + game.nearTip;   // + Near miss de la course
+  const fare = Math.round(Rules.carpoolFare(Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare), others) * upgradeFx.fare);   // caddie (#23)
+  const tip = Math.round(Rules.tip(fare, r.timeLeft, r.timeAllot, upgradeFx.comfort) * upgradeFx.tip) + game.nearTip;   // camion de glaces (#23) ; + Near miss de la course
   game.nearTip = 0;
   const stars = Rules.dropStars(r.tier, others);
   for (const o of game.aboard) o.timeLeft = Rules.carpoolRefill(o.timeLeft, o.timeAllot);
@@ -1648,7 +1728,19 @@ const SAVE_KEY = 'taxiNAitBaha.save', BEST_KEY = 'taxiNAitBaha.best';
 function loadSave() { try { return Rules.readSave(localStorage.getItem(SAVE_KEY), localStorage.getItem(BEST_KEY)); } catch { return Rules.readSave(null, null); } }
 function storeSave(s) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch {} }
 let save = loadSave();
-let upgradeFx = Rules.upgradeEffects(save.upgrades);   // multiplicateurs des Upgrades achetés, recalculés à chaque achat
+let upgradeFx;   // Rules.vehicleEffects : Upgrades achetés × Vehicle conduit (#23), recalculés à chaque achat
+// #23 : modèle, encombrement, caméra et effets du Vehicle conduit (save.vehicle)
+function applyVehicle() {
+  upgradeFx = Rules.vehicleEffects(save.upgrades, save.vehicle);
+  taxi.root.remove(taxi.body);
+  taxi.body = save.vehicle === 'taxi' && taxiGLB || buildVehicle(save.vehicle);
+  const size = new THREE.Box3().setFromObject(taxi.body).getSize(new THREE.Vector3());   // mesuré avant d'être tourné avec le taxi
+  const [w, l] = taxi.body.userData.size || [size.x, size.z];
+  taxi.halfW = w / 2; taxi.halfL = l / 2;
+  taxi.root.add(taxi.body);
+  taxi.camBack = 9 + (taxi.halfL - 1.7) * 4; taxi.camUp = 4.6 + (taxi.halfL - 1.7) * 1.6;   // 9 / 4,6 pour le taxi en boîtes, 11 / 5,4 pour le 3D
+}
+applyVehicle();
 function showSave() {
   $('bestTitle').textContent = `Meilleur score : ${save.best} $ · Banque : ${save.bank} $`;
 }
@@ -1787,7 +1879,7 @@ const minimap = {
     const [tx, tz] = route[route.length - 1], along = [0];
     for (let i = 1; i < route.length; i++) along.push(along[i - 1] + Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]));
     const cuts = Rules.sandCuts(along, route.map(([x, z]) => Math.hypot(tx - x, tz - z)),
-      CFG.MAX_SPEED * upgradeFx.speed, CFG.OFFROAD_SPEED * upgradeFx.grip);
+      CFG.MAX_SPEED * upgradeFx.speed, upgradeFx.offroad ? CFG.MAX_SPEED * upgradeFx.speed : CFG.OFFROAD_SPEED * upgradeFx.grip);
     // le rectangle du taxi tous les 2 m le long du tronçon ne touche ni bâtiment ni eau (même test que la conduite)
     const clear = ([ax, az]) => {
       const d = Math.hypot(tx - ax, tz - az), h = Math.atan2(tx - ax, tz - az);
@@ -2012,28 +2104,33 @@ const bigMap = {
 // Horn (#29) : gratuit, Klaxon fou = Upgrade ; les piétons devant regagnent le trottoir, les voitures devant se rangent
 function honk() {
   if (game.hornCD > 0) return;
-  const h = Rules.horn(save.upgrades.horn);
+  const h = Rules.horn(save.upgrades.horn, upgradeFx.siren);   // ambulance (#23) : toujours le Klaxon fou
   game.hornCD = h.cooldown;
   const ahead = (x, z, r) => Rules.hornAhead(x - taxi.pos.x, z - taxi.pos.z, taxi.heading, r);
   for (const p of peds.list) if (!p.role && ahead(p.x, p.z, h.peds)) peds.honked(p);
   for (const c of traffic.cars) if (c.mesh.visible && ahead(c.x, c.z, h.cars)) { c.yieldT = 6; c.horn = h; }
-  hornSound(h.fou);
+  const kind = upgradeFx.jingle ? 'jingle' : upgradeFx.siren ? 'siren' : h.fou ? 'fou' : 'pouet';
+  hornSound(kind);
   hornWave.userData.t = 0; hornWave.visible = true;
-  floatText('Pouet pouet !', '', '');
+  floatText({ jingle: '🍦 Tirelirou !', siren: '🚨 Pin-pon !' }[kind] || 'Pouet pouet !', '', '');
 }
 // son du Horn en oscillateurs Web Audio (aucun fichier à charger : le jeu doit marcher en file://)
 let audioCtx = null;
-function hornSound(fou) {
+function hornSound(kind) {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     const t0 = audioCtx.currentTime;
-    // [début s, durée s, fréquences Hz] : « pouet » à deux tons, ou la mélodie de La Cucaracha
-    const notes = fou
-      ? [[0, .1, [392]], [.13, .1, [392]], [.26, .1, [392]], [.39, .25, [523]], [.68, .35, [659]]]
-      : [[0, .12, [370, 466]], [.16, .3, [330, 415]]];
+    // [début s, durée s, fréquences Hz] : « pouet » à deux tons, la mélodie de La Cucaracha, le pin-pon de l'ambulance
+    // ou la musique du camion de glaces (#23)
+    const notes = {
+      fou: [[0, .1, [392]], [.13, .1, [392]], [.26, .1, [392]], [.39, .25, [523]], [.68, .35, [659]]],
+      pouet: [[0, .12, [370, 466]], [.16, .3, [330, 415]]],
+      siren: [[0, .35, [435]], [.38, .35, [580]], [.76, .35, [435]], [1.14, .35, [580]]],
+      jingle: [[0, .15, [784]], [.17, .15, [659]], [.34, .15, [523]], [.51, .15, [659]], [.68, .15, [784]], [.85, .3, [1047]]],
+    }[kind];
     for (const [at, len, fs] of notes) for (const f of fs) {
       const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = fou ? 'square' : 'sawtooth'; o.frequency.value = f;
+      o.type = { fou: 'square', jingle: 'triangle' }[kind] || 'sawtooth'; o.frequency.value = f;
       g.gain.setValueAtTime(0.08, t0 + at); g.gain.exponentialRampToValueAtTime(0.001, t0 + at + len);
       o.connect(g).connect(audioCtx.destination); o.start(t0 + at); o.stop(t0 + at + len);
     }
@@ -2061,7 +2158,7 @@ function startGame() {
   taxi.root.rotation.set(0, taxi.heading, 0);
   game.money = 0;   // chaque Run part sans argent en poche (#28) ; la Bank ne sert qu'au Garage
   game.earned = 0; game.rides = 0; game.shake = 0; game.hornCD = 0; game.nearTip = 0;
-  game.damage = save.damage; renderDamage();   // #25 : les Damage du Run précédent ne sont pas réparées
+  game.damage = save.damage[save.vehicle]; renderDamage();   // #25 : les Damage du Run précédent ne sont pas réparées
   stop.armed = false;   // si le départ est dans un Garage, il faut d'abord en sortir
   scene.fog.near = 250; scene.fog.far = 1100;
   snapCamera();   // avant peds.spawn : aucun piéton n'apparaît dans le champ de la caméra
@@ -2079,14 +2176,16 @@ function startGame() {
   if (document.activeElement) document.activeElement.blur();
 }
 
+// Damage du Vehicle conduit, gardées dans la sauvegarde (#25), une entrée par Vehicle (#23)
+function saveDamage(d) { save = { ...save, damage: { ...save.damage, [save.vehicle]: d } }; storeSave(save); }
 // choc contre un bâtiment ou une voiture : Damage aux Parts du côté touché, fin du Run si une Part atteint 100 %
 const PART_NAMES = { front: 'Moteur', side: 'Direction', rear: 'Freins' };
 function damageTaxi(side, kmh) {
   if (game.state !== 'play') return;
   const amount = Rules.impactDamage(kmh) * upgradeFx.damage;   // Carrosserie renforcée
   if (!amount) return;
-  game.damage = Rules.hit(game.damage, side, kmh, upgradeFx.damage);
-  save = { ...save, damage: game.damage }; storeSave(save);   // recharger la page ne répare rien (#25)
+  game.damage = Rules.hit(game.damage, side, kmh, upgradeFx.damage, upgradeFx.noEngine);
+  saveDamage(game.damage);   // recharger la page ne répare rien (#25)
   renderDamage();
   if (Rules.wrecked(game.damage)) return gameOver('crash');
   for (const r of game.aboard) r.timeLeft = Math.max(0, r.timeLeft - Rules.crashTimeLoss(amount));   // barre vide : updateRide → gameOver('time')
@@ -2114,7 +2213,7 @@ function gameOver(reason) {
   game.state = 'dying';
   game.reason = reason;
   game.dying = reason === 'time' ? 0.9 : 1.3;
-  game.damage = Rules.runEndDamage(game.damage, reason); renderDamage();   // oued : moteur noyé
+  game.damage = Rules.runEndDamage(game.damage, reason, upgradeFx.noEngine); renderDamage();   // oued : moteur noyé
   ui.hint.style.visibility = 'hidden';
   if (reason === 'crash' || reason === 'ped') { game.shake = 1; taxi.speed = 0; flash('#ff3030', 0.55); }
   else if (reason === 'water') { game.shake = 0.5; taxi.speed = 0; flash('#3f88c5', 0.6); }
@@ -2127,8 +2226,8 @@ function showEnd() {
   document.body.classList.remove('playing');
   arrow.visible = false;
   const isNew = game.earned > save.best, bankBefore = save.bank;
-  save = { ...Rules.endRun(save, game.earned), damage: Rules.carryDamage(game.damage) };   // + intérêts de la Bank (#28) ; Damage gardées (#25)
-  storeSave(save);
+  save = Rules.endRun(save, game.earned);   // + intérêts de la Bank (#28)
+  saveDamage(Rules.carryDamage(game.damage));   // Damage gardées (#25)
   $('endTitle').textContent = { crash: '💥 Accident !', water: '🌊 Plouf !', ped: '🚶 Piéton renversé !' }[game.reason] || '⏱ Trop tard !';
   $('endReason').textContent = game.reason === 'crash'
     ? 'Un choc de trop : une pièce du taxi est à 100 %. Il est bon pour la casse.'
@@ -2205,6 +2304,15 @@ function renderGarage() {
       + `<button data-repair="${p}" ${cost ? '' : 'disabled'}>${pct ? `Réparer · ${cost} $` : 'Neuf'}</button></div>`;
   }).join('');
   renderShop($('garageShop'));
+  // Vehicles (#23) : stats, particularité, et Conduire / Acheter
+  const pct = k => k === 1 ? '' : `${k > 1 ? '+' : '−'}${Math.round(Math.abs(k - 1) * 100)} %`;
+  $('vehicleList').innerHTML = Object.entries(Rules.VEHICLES).map(([id, v]) => {
+    const own = save.vehicles.includes(id);
+    const info = [v.speed !== 1 && `Vitesse ${pct(v.speed)}`, `${v.seats} place${v.seats > 1 ? 's' : ''}`, v.damage !== 1 && `Damage ×${v.damage}`, v.twist].filter(Boolean).join(' · ');
+    return `<div class="row"><span>${v.name} <small>${info}</small></span>` + (id === save.vehicle ? '<b>Au volant</b>'
+      : own ? `<button data-vehicle="${id}">Conduire</button>`
+      : `<button data-vehicle="${id}" ${Rules.buyVehicle(save, id, game.money) ? '' : 'disabled'}>Acheter · ${v.price} $${v.stars ? ` · ${v.stars} ⭐ requises` : ''}</button>`) + '</div>';
+  }).join('');
 }
 // liste des Upgrades du Garage : payés avec l'argent en poche puis la Bank, Stars en plus pour les niveaux du haut ; gardés pour les Runs suivants
 function renderShop(el) {
@@ -2238,11 +2346,15 @@ addEventListener('click', e => {
   if (!b || game.state !== 'garage') return;
   if (b.dataset.buy) {
     const r = Rules.buyUpgrade(save, b.dataset.buy, game.money);
-    if (r) { ({ save, cash: game.money } = r); upgradeFx = Rules.upgradeEffects(save.upgrades); storeSave(save); showSave(); }
+    if (r) { ({ save, cash: game.money } = r); upgradeFx = Rules.vehicleEffects(save.upgrades, save.vehicle); storeSave(save); showSave(); }
   } else if (b.dataset.repair) {
     ({ damage: game.damage, save, cash: game.money } = Rules.repair(game.damage, b.dataset.repair, save, game.money, upgradeFx.repair));
-    save = { ...save, damage: game.damage };
-    storeSave(save); showSave(); renderDamage();
+    saveDamage(game.damage); showSave(); renderDamage();
+  } else if (b.dataset.vehicle) {
+    // Vehicle (#23) : acheter (il devient celui qu'on conduit) ou conduire un Vehicle à soi, avec ses propres Damage
+    const id = b.dataset.vehicle;
+    const r = save.vehicles.includes(id) ? { save: { ...save, vehicle: id }, cash: game.money } : Rules.buyVehicle(save, id, game.money);
+    if (r) { ({ save, cash: game.money } = r); applyVehicle(); game.damage = save.damage[save.vehicle]; storeSave(save); showSave(); renderDamage(); }
   }
   renderGarage();
 });
@@ -2836,7 +2948,13 @@ const peds = {
         const s = lr >= 0 ? 1 : -1, push = taxi.halfW + PED.R + 0.3 - Math.abs(lr);
         p.tox = p.ox + rx * s * push; p.toz = p.oz + rz * s * push; p.dodge = 1;
         const hit = Rules.pedHit(ts);
-        if (hit) {
+        if (hit && upgradeFx.spit) {   // chameau (#23) : il s'arrête et crache au lieu de renverser ; le piéton s'enfuit
+          taxi.pos.x = taxi.px; taxi.pos.z = taxi.pz; taxi.speed = 0;
+          if (p.hitCD <= 0 && game.state === 'play') {
+            p.hitCD = 1.5; if (!p.role) this.honked(p);
+            floatText('🐪 Ptiou !', `${esc(p.name)} : « Beurk ! »`, '');
+          }
+        } else if (hit) {
           taxi.pos.x = taxi.px; taxi.pos.z = taxi.pz; taxi.speed = 0;
           taxi.root.position.x = taxi.pos.x; taxi.root.position.z = taxi.pos.z;
           if (hit === 'gameOver' && game.state === 'play') { p.stumble = 0.5; game.victim = p.name; gameOver('ped'); }

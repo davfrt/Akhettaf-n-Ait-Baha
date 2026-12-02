@@ -1644,8 +1644,7 @@ function updateStops() {
 function onDropoff(r) {
   game.aboard.splice(game.aboard.indexOf(r), 1);
   const others = game.aboard.length;   // Carpool : d'autres Clients restent à bord
-  const fare = Math.round(Rules.carpoolFare(Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare), others) * upgradeFx.fare);   // caddie (#23)
-  const tip = Math.round(Rules.tip(fare, r.timeLeft, r.timeAllot, upgradeFx.comfort) * upgradeFx.tip) + game.nearTip;   // camion de glaces (#23) ; + Near miss de la course
+  const { fare, tip } = Rules.dropPay(Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare), others, r.timeLeft, r.timeAllot, upgradeFx, game.nearTip);
   game.nearTip = 0;
   const stars = Rules.dropStars(r.tier, others);
   for (const o of game.aboard) o.timeLeft = Rules.carpoolRefill(o.timeLeft, o.timeAllot);

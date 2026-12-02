@@ -83,3 +83,13 @@ test('balk: the donkey refuses to move for 2 s, about once every 25 s', () => {
   assert.strictEqual(Rules.balk(0.0001, 1 / 60), 2);
   assert.strictEqual(Rules.balk(0.5, 1 / 60), 0);
 });
+
+test('dropPay: Vehicle multipliers apply to the Fare and to the whole Tip, Near miss included', () => {
+  const plain = Rules.vehicleEffects({}, 'taxi');
+  assert.deepStrictEqual(Rules.dropPay(40, 0, 10, 10, plain, 3), { fare: 40, tip: 23 });   // 20 $ barre pleine + 3 $ Near miss
+  assert.deepStrictEqual(Rules.dropPay(40, 1, 10, 10, plain), { fare: 60, tip: 30 });       // Carpool +50 %
+  const ice = Rules.vehicleEffects({}, 'iceCream');
+  assert.deepStrictEqual(Rules.dropPay(40, 0, 10, 10, ice, 10), { fare: 40, tip: 39 });     // (20 + 10) × 1,3
+  const trolley = Rules.vehicleEffects({}, 'trolley');
+  assert.deepStrictEqual(Rules.dropPay(40, 0, 0, 10, trolley, 0), { fare: 60, tip: 0 });    // Fare × 1,5, barre vide
+});

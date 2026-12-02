@@ -335,6 +335,12 @@ var Rules = {
       seats: Math.min(fx.seats, v.seats), tip: v.tip || 1, fare: v.fare || 1,
       tilt: !!v.tilt, noEngine: !!v.noEngine, offroad: !!v.offroad, balk: !!v.balk, spit: !!v.spit, jingle: !!v.jingle, siren: !!v.siren };
   },
+  // argent d'une dépose -> { fare, tip } : Fare (Rules.fare) avec le Carpool (others Clients encore à bord) × fare du Vehicle ;
+  // Tip de la barre (Rules.tip, confort) + nearTip (Near miss du Ride), le tout × tip du Vehicle. fx : vehicleEffects
+  dropPay(baseFare, others, timeLeft, timeAllot, fx, nearTip = 0) {
+    const fare = Math.round(Rules.carpoolFare(baseFare, others) * fx.fare);
+    return { fare, tip: Math.round((Rules.tip(fare, timeLeft, timeAllot, fx.comfort) + nearTip) * fx.tip) };
+  },
   // charrette à âne : durée (s) d'un refus d'avancer qui commence pendant ce pas de dt s (r ∈ [0, 1) au hasard), ~1 fois par 25 s
   balk(r, dt) { return r < dt / 25 ? 2 : 0; },
 

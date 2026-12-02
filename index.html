@@ -1331,7 +1331,8 @@ function updateTaxi(dt) {
   const steerIn = (left ? 1 : 0) - (right ? 1 : 0) + hurt.pull + taxi.wob * Math.min(1, Math.abs(taxi.speed) / CFG.MAX_SPEED) + (braking ? taxi.brakePull : 0);
   taxi.steer += (steerIn - taxi.steer) * Math.min(1, dt * 10);
   const f = clamp(taxi.speed / (5 * GS), -1, 1);
-  taxi.heading += taxi.steer * CFG.TURN_RATE * feel.grip * boost.grip * f * dt;
+  const yaw = taxi.steer * CFG.TURN_RATE * feel.grip * boost.grip * f;   // rad/s
+  taxi.heading += yaw * dt;
 
   taxi.pos.x += Math.sin(taxi.heading) * taxi.speed * dt;
   taxi.pos.z += Math.cos(taxi.heading) * taxi.speed * dt;
@@ -1363,7 +1364,9 @@ function updateTaxi(dt) {
   taxi.root.position.set(taxi.pos.x, taxi.root.position.y + (yTarget - taxi.root.position.y) * Math.min(1, 25 * dt), taxi.pos.z);
   if (Math.abs(yTarget - taxi.root.position.y) > 2) taxi.root.position.y = yTarget;
   taxi.root.rotation.set(taxi.pitch, taxi.heading, taxi.roll);
-  taxi.body.rotation.z = -taxi.steer * f * (boost.tilt ? 0.06 + 0.25 * Math.min(1, Math.abs(taxi.speed) / CFG.MAX_SPEED) : 0.06);   // tuk-tuk (#23) : penche dans les virages serrés
+  // tuk-tuk (#23) : penche dans les virages serrés, selon l'accélération latérale (cap × vitesse ; 1 = braquage à fond à la vitesse max)
+  const lat = boost.tilt ? clamp(yaw * Math.abs(taxi.speed) / (CFG.TURN_RATE * CFG.MAX_SPEED), -1, 1) : 0;
+  taxi.body.rotation.z = -taxi.steer * f * 0.06 - lat * 0.3;
   taxi.body.rotation.x = -clamp(acc, -20, 20) * 0.0025;
   taxi.body.position.y = taxi.onRoad ? 0 : Math.sin(performance.now() / 45) * 0.03 * Math.min(1, Math.abs(taxi.speed));
   for (const w of taxi.body.userData.wheels) w.rotation.x += taxi.speed * dt / 0.36;

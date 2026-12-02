@@ -74,9 +74,10 @@ var Rules = {
 
   // nouvel état des Damage (% par Part, plafonné à 100) après un choc de ce côté à cette vitesse (km/h) ;
   // scale < 1 : carrosserie renforcée (upgradeEffects().damage)
-  hit(damage, side, kmh, scale = 1) {
+  // noEngine : Vehicle sans Part Engine (charrette à âne, #23)
+  hit(damage, side, kmh, scale = 1, noEngine = false) {
     const d = { ...damage }, amount = Rules.impactDamage(kmh) * scale;
-    for (const p of Rules.HIT_PARTS[side]) d[p] = Math.min(100, d[p] + amount);
+    for (const p of Rules.HIT_PARTS[side]) if (!(noEngine && p === 'engine')) d[p] = Math.min(100, d[p] + amount);
     return d;
   },
 
@@ -94,8 +95,8 @@ var Rules = {
     }
     return d;
   },
-  // Damage à la fin du Run : tomber dans l'oued noie le moteur (Engine à 100 %)
-  runEndDamage(damage, reason) { return reason === 'water' ? { ...damage, engine: 100 } : damage; },
+  // Damage à la fin du Run : tomber dans l'oued noie le moteur (Engine à 100 %), s'il y en a un
+  runEndDamage(damage, reason, noEngine = false) { return reason === 'water' && !noEngine ? { ...damage, engine: 100 } : damage; },
 
   // couleur d'une Part sur le HUD
   damageColor(pct) { return pct < 40 ? 'green' : pct < 75 ? 'yellow' : 'red'; },
@@ -179,12 +180,27 @@ var Rules = {
     try { s = JSON.parse(raw); } catch { s = null; }
     s = s && typeof s === 'object' ? s : {};
     const num = v => (Number.isFinite(v) && v > 0 ? v : 0);
+    const upgrades = s.upgrades && typeof s.upgrades === 'object' && !Array.isArray(s.upgrades) ? s.upgrades : {};
+    const best = Math.max(num(s.best), num(Number(legacyBest)));
+    // #23 : vehicles = Vehicles à soi (le tuk-tuk toujours), damage = { id: Damage par Part }. Sauvegarde d'avant #23
+    // (sans vehicles) : déjà de la progression -> le petit taxi en plus, conduit, avec l'ancien champ damage
+    let vehicles, vehicle, damage;
+    if (Array.isArray(s.vehicles)) {
+      vehicles = [...new Set(['tuktuk', ...s.vehicles.filter(id => Rules.VEHICLES[id])])];
+      vehicle = s.vehicle; damage = s.damage;
+    } else {
+      const played = num(s.bank) || num(s.stars) || best || Object.keys(upgrades).length || Rules.PARTS.some(p => num(s.damage?.[p]));
+      vehicles = played ? ['tuktuk', 'taxi'] : ['tuktuk'];
+      vehicle = 'taxi'; damage = { taxi: s.damage };
+    }
     return {
       bank: num(s.bank),
       stars: num(s.stars),
-      upgrades: s.upgrades && typeof s.upgrades === 'object' && !Array.isArray(s.upgrades) ? s.upgrades : {},
-      best: Math.max(num(s.best), num(Number(legacyBest))),
-      damage: Rules.carryDamage(s.damage),   // shortcut: un seul taxi, à passer par Vehicle avec #23
+      upgrades,
+      best,
+      vehicles,
+      vehicle: vehicles.includes(vehicle) ? vehicle : 'tuktuk',
+      damage: Object.fromEntries(vehicles.map(id => [id, Rules.carryDamage(damage?.[id])])),
     };
   },
 
@@ -283,11 +299,51 @@ var Rules = {
     sand: { name: 'Raccourcis sable', requires: 'nav', levels: [{ name: 'GPS hors route', cost: 350 }] },
   },
 
+  // Vehicles (#23) : vendus au Garage, gardés pour toujours (save.vehicles), save.vehicle = celui qu'on conduit.
+  // price $ ; stars : Stars à avoir (pas dépensées) ; speed : × vitesse max ; seats : places max (l'Upgrade Places y monte) ;
+  // damage : × Damage par choc ; twist : texte du Garage. Particularités : tilt (penche dans les virages serrés),
+  // noEngine (pas de Part Engine), offroad (pleine vitesse dans le sable), balk (refuse parfois d'avancer, Rules.balk),
+  // spit (crache sur les piétons au lieu de les renverser), jingle (klaxon = musique), siren (klaxon toujours Klaxon fou),
+  // grip (× braquage), tip / fare (× Tip / Fare). Valeurs provisoires, réglées avec #25
+  VEHICLES: {
+    tuktuk: { name: 'Tuk-tuk', price: 0, speed: 0.8, seats: 2, damage: 1.2, tilt: true, twist: 'Penche dans les virages serrés' },
+    taxi: { name: 'Petit taxi', price: 1500, speed: 1, seats: 3, damage: 1 },
+    grandTaxi: { name: 'Grand taxi', price: 4000, speed: 0.95, seats: 4, damage: 0.8, twist: 'Vieille berline' },
+    donkey: { name: 'Charrette à âne', price: 300, speed: 0.5, seats: 2, damage: 0.5, noEngine: true, offroad: true, balk: true,
+      twist: 'Pas de moteur, passe dans le sable, refuse parfois d\'avancer' },
+    moped: { name: 'Mobylette à side-car', price: 800, speed: 1.15, seats: 1, damage: 1.8 },
+    camel: { name: 'Chameau', price: 2000, speed: 0.7, seats: 2, damage: 0.6, offroad: true, spit: true,
+      twist: 'Pleine vitesse dans le sable, crache sur les piétons' },
+    minibus: { name: 'Vieux minibus', price: 5000, speed: 0.75, seats: 6, damage: 0.7, twist: 'Large : frotte dans les ruelles' },
+    iceCream: { name: 'Camion de glaces', price: 3000, speed: 0.85, seats: 2, damage: 1, jingle: true, tip: 1.3, twist: 'Musique, Tip +30 %' },
+    ambulance: { name: 'Ambulance retraitée', price: 6000, speed: 1.05, seats: 2, damage: 1, siren: true, twist: 'Sirène : toujours le Klaxon fou' },
+    rally: { name: 'Voiture de rallye', price: 8000, stars: 10, speed: 1.25, seats: 1, damage: 1.3, grip: 1.3, twist: 'Meilleure adhérence' },
+    trolley: { name: 'Caddie motorisé', price: 50, speed: 0.6, seats: 1, damage: 2, fare: 1.5, twist: 'Fare +50 % (les Clients filment)' },
+  },
+  // achat d'un Vehicle au Garage, payé en poche puis à la Bank (Rules.pay) ; il devient celui qu'on conduit, neuf
+  // -> { save, cash }, ou null (inconnu, déjà à soi, argent ou Stars insuffisants)
+  buyVehicle(save, id, cash) {
+    const v = Rules.VEHICLES[id];
+    if (!v || save.vehicles.includes(id) || cash + save.bank < v.price || save.stars < (v.stars || 0)) return null;
+    const p = Rules.pay(save, cash, v.price);
+    return { save: { ...p.save, vehicles: [...save.vehicles, id], vehicle: id, damage: { ...save.damage, [id]: Rules.carryDamage() } }, cash: p.cash };
+  },
+  // effets de conduite du Vehicle conduit : upgradeEffects × ses stats, + ses particularités (voir VEHICLES)
+  vehicleEffects(upgrades, id) {
+    const v = Rules.VEHICLES[id] || Rules.VEHICLES.tuktuk, fx = Rules.upgradeEffects(upgrades);
+    return { ...fx, speed: fx.speed * v.speed, grip: fx.grip * (v.grip || 1), damage: fx.damage * v.damage,
+      seats: Math.min(fx.seats, v.seats), tip: v.tip || 1, fare: v.fare || 1,
+      tilt: !!v.tilt, noEngine: !!v.noEngine, offroad: !!v.offroad, balk: !!v.balk, spit: !!v.spit, jingle: !!v.jingle, siren: !!v.siren };
+  },
+  // charrette à âne : durée (s) d'un refus d'avancer qui commence pendant ce pas de dt s (r ∈ [0, 1) au hasard), ~1 fois par 25 s
+  balk(r, dt) { return r < dt / 25 ? 2 : 0; },
+
   // Horn (#29) : gratuit dès le départ, renforcé par l'Upgrade Klaxon fou (id 'horn' : les sauvegardes qui avaient
   // l'ancien Klaxon l'ont). cooldown s ; portée en m (cars, peds) ; rate : vitesse de rangement des voitures
   // (Rules.yieldSide, 90 % en ln 10 / rate s : ~1,5 s, ~0,4 s) ; fou : les voitures s'écartent de la trajectoire du taxi
-  horn(level) {
-    return level > 0
+  // siren : l'ambulance (#23) a toujours le Klaxon fou
+  horn(level, siren = false) {
+    return level > 0 || siren
       ? { cooldown: 4, cars: 40, peds: 35, rate: Math.LN10 / 0.4, fou: true }
       : { cooldown: 15, cars: 25, peds: 20, rate: Math.LN10 / 1.5, fou: false };
   },

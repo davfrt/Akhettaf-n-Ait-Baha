@@ -21,12 +21,12 @@ test('runEndDamage: les autres fins de Run ne changent pas les Damage', () => {
   for (const reason of ['time', 'crash', 'ped']) assert.deepStrictEqual(Rules.runEndDamage(d, reason), d);
 });
 
-test('readSave: une ancienne sauvegarde sans Damage -> taxi neuf', () => {
-  assert.deepStrictEqual(Rules.readSave('{"bank":300,"stars":2,"upgrades":{},"best":150}', null).damage,
+test('readSave: une ancienne sauvegarde sans Damage -> petit taxi neuf', () => {
+  assert.deepStrictEqual(Rules.readSave('{"bank":300,"stars":2,"upgrades":{},"best":150}', null).damage.taxi,
     { engine: 0, steering: 0, brakes: 0, body: 0 });
 });
 
 test('readSave: les Damage survivent au rechargement de la page (100 % -> 90 %, valeurs invalides -> 0)', () => {
-  const raw = '{"damage":{"engine":100,"steering":42.5,"brakes":"x","body":-3}}';
-  assert.deepStrictEqual(Rules.readSave(raw, null).damage, { engine: 90, steering: 42.5, brakes: 0, body: 0 });
+  const raw = '{"vehicles":["taxi"],"damage":{"taxi":{"engine":100,"steering":42.5,"brakes":"x","body":-3}}}';
+  assert.deepStrictEqual(Rules.readSave(raw, null).damage.taxi, { engine: 90, steering: 42.5, brakes: 0, body: 0 });
 });

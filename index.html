@@ -80,7 +80,7 @@
   button:hover { transform:scale(1.05); }
   button:disabled { opacity:.5; cursor:wait; transform:none; }
   .best { margin-top:14px; opacity:.8; font-size:14px; }
-  .withdraw, .deposit { display:block; margin:0 0 10px; font-size:14px; } .withdraw input, .deposit input { width:min(220px, 45%); vertical-align:middle; }
+  .deposit { display:block; margin:0 0 10px; font-size:14px; } .deposit input { width:min(220px, 45%); vertical-align:middle; }
   .credits { margin-top:12px; font-size:12px; }
   .credits summary { cursor:pointer; opacity:.75; }
   .credits ul { list-style:none; margin-top:6px; opacity:.8; line-height:1.5; }
@@ -146,8 +146,8 @@
       🟢 Des clients attendent un peu partout : arrête-toi dans la zone verte de celui de ton choix pour le faire monter,<br>
       🟡 puis dans la zone jaune pour le déposer. Plus c'est rapide, plus le pourboire est gros !<br>
       🏜 Hors des routes, le taxi avance au ralenti.<br>
-      🔧 Garages (zone bleue, taxi vide) : réparations et améliorations.<br>
-      🏦 Banque (zone orange) : dépose ton argent, sinon il est perdu à la fin.
+      🔧 Garages (zone bleue, taxi vide) : réparations et améliorations, payées en poche puis à la Banque.<br>
+      🏦 Banques (zone orange) : dépose ton argent, sinon il est perdu à la fin ; +5&nbsp;% d'intérêts à chaque fin de partie.
     </div>
     <div class="keys">
       <span><kbd>Z</kbd>/<kbd>W</kbd> <kbd>↑</kbd></span><span>Accélérer</span>
@@ -158,7 +158,6 @@
       <span><kbd>M</kbd> / clic minimap</span><span>Grande carte des clients</span>
     </div>
     </div>
-    <label class="withdraw">Argent de départ : <b>0 $</b> <input type="range" min="0" max="0" step="1" value="0"></label>
     <button id="playBtn" disabled>Chargement…</button>
     <div class="error" id="loadError"></div>
     <div class="best" id="bestTitle">Meilleur score : 0 $</div>
@@ -187,7 +186,7 @@
 <div id="garageScreen" class="screen">
   <div class="card">
     <h2>🔧 Garage</h2>
-    <p class="sub">Réparations et améliorations se paient avec l'argent en poche : <b id="garageMoney">0 $</b></p>
+    <p class="sub">Payé avec l'argent en poche d'abord, puis la Banque.<br>En poche : <b id="garageMoney">0 $</b> · À la Banque : <b id="garageBank">0 $</b></p>
     <div class="shop"><h3>Réparations</h3><div id="repairList"></div><h3>Améliorations</h3><div id="garageShop"></div></div>
     <button id="garageLeave">Repartir</button>
   </div>
@@ -214,10 +213,9 @@
       <div><b id="endRides">0</b>Courses</div>
       <div><b id="endBest">0 $</b>Record</div>
       <div><b id="endLost">0 $</b>Perdu</div>
-      <div><b id="endBank">0 $</b>Banque</div>
+      <div><b id="endBank">0 $</b>Banque<br><small id="endInterest"></small></div>
     </div>
     <div class="newbest" id="newBest">🏆 Nouveau record !</div>
-    <label class="withdraw">Argent de départ : <b>0 $</b> <input type="range" min="0" max="0" step="1" value="0"></label>
     <button id="replayBtn">Rejouer</button>
   </div>
 </div>
@@ -1266,8 +1264,8 @@ scene.add(arrow);
 
 const game = {
   state: 'loading', // loading | title | play | paused | dying | over | garage | bank
-  money: 0, rides: 0,   // money : l'argent en poche (argent de départ compris)
-  earned: 0,            // Score : l'argent gagné pendant le Run, sans l'argent de départ
+  money: 0, rides: 0,   // money : l'argent en poche (0 au départ du Run)
+  earned: 0,            // Score : l'argent gagné pendant le Run, dépôts et achats non déduits
   waiting: [],   // Clients en attente sur la carte (2 à 8), chacun une course de planRide
   spawnIn: 0,    // s avant le prochain Client en attente (Rules.clientSpawnDelay)
   aboard: [],    // Clients à bord (Carpool, jusqu'à upgradeFx.seats), le plus pressé d'abord ; chacun a sa barre timeLeft/timeAllot
@@ -1522,13 +1520,6 @@ let save = loadSave();
 let upgradeFx = Rules.upgradeEffects(save.upgrades);   // multiplicateurs des Upgrades achetés, recalculés à chaque achat
 function showSave() {
   $('bestTitle').textContent = `Meilleur score : ${save.best} $ · Banque : ${save.bank} $`;
-  // argent de départ (titre et fin de Run) : un curseur de 0 à toute la Banque, caché quand elle est vide
-  for (const l of document.querySelectorAll('.withdraw')) {
-    const r = l.querySelector('input');
-    r.max = save.bank; r.value = Math.min(+r.value, save.bank);
-    l.querySelector('b').textContent = `${r.value} $`;
-    l.style.display = save.bank ? '' : 'none';
-  }
 }
 showSave();
 
@@ -1874,9 +1865,7 @@ function startGame() {
   taxi.heading = s.heading; taxi.speed = 0; taxi.steer = 0; taxi.pitch = 0; taxi.roll = 0;
   taxi.root.position.set(taxi.pos.x, city.heightAt(taxi.pos.x, taxi.pos.z), taxi.pos.z);
   taxi.root.rotation.set(0, taxi.heading, 0);
-  // argent de départ retiré de la Bank (curseur de l'écran affiché), le reste y reste
-  const take = +document.querySelector('.screen.show .withdraw input')?.value || 0;
-  ({ save, cash: game.money } = Rules.withdraw(save, take)); storeSave(save); showSave();
+  game.money = 0;   // chaque Run part sans argent en poche (#28) ; la Bank ne sert qu'au Garage
   game.earned = 0; game.rides = 0; game.shake = 0; game.hornCD = 0;
   game.damage = freshDamage(); renderDamage();
   stop.armed = false;   // si le départ est dans un Garage, il faut d'abord en sortir
@@ -1930,8 +1919,8 @@ function showEnd() {
   game.overAt = performance.now();
   document.body.classList.remove('playing');
   arrow.visible = false;
-  const isNew = game.earned > save.best;
-  save = Rules.endRun(save, game.earned);
+  const isNew = game.earned > save.best, bankBefore = save.bank;
+  save = Rules.endRun(save, game.earned);   // + intérêts de la Bank (#28)
   storeSave(save);
   $('endTitle').textContent = { crash: '💥 Accident !', water: '🌊 Plouf !', ped: '🚶 Piéton renversé !' }[game.reason] || '⏱ Trop tard !';
   $('endReason').textContent = game.reason === 'crash'
@@ -1944,6 +1933,7 @@ function showEnd() {
   $('endRides').textContent = game.rides;
   $('endBest').textContent = `${save.best} $`;
   $('endBank').textContent = `${save.bank} $`;
+  $('endInterest').textContent = `(+${save.bank - bankBefore} $ d'intérêts, ${Rules.BANK_INTEREST * 100} %)`;
   $('newBest').style.display = isNew && game.earned > 0 ? 'block' : 'none';
   showSave();
   showScreen('endScreen');
@@ -1961,8 +1951,8 @@ function toggleMap() {
 }
 
 /* ============================================================
-   Lieux : 3 Garages (stations-service d'OSM, sinon des points de la route éloignés les uns des autres),
-   réparations + Upgrades ; la Bank (#19), dépôt de l'argent en poche. On y entre en s'arrêtant dans la zone, taxi vide ; le jeu est en pause tant qu'on y est.
+   Lieux : 5 Garages (stations-service d'OSM, sinon des points de la route éloignés les uns des autres),
+   réparations + Upgrades payés en poche puis à la Bank ; 3 Banks (#19, #28), dépôt de l'argent en poche. On y entre en s'arrêtant dans la zone, taxi vide ; le jeu est en pause tant qu'on y est.
    ============================================================ */
 const PLACE = {
   garage: { color: '#3f88c5', icon: 'G', at: 'au garage', open() { renderGarage(); showScreen('garageScreen'); } },
@@ -2001,16 +1991,17 @@ function leavePlace() {
 }
 function renderGarage() {
   $('garageMoney').textContent = `${game.money} $`;
+  $('garageBank').textContent = `${save.bank} $`;
   $('repairList').innerHTML = Object.entries(PART_LABELS).map(([p, name]) => {
-    const pct = Math.ceil(game.damage[p]), cost = Math.min(Math.ceil(game.damage[p] * upgradeFx.repair), game.money);
+    const pct = Math.ceil(game.damage[p]), cost = Math.min(Math.ceil(game.damage[p] * upgradeFx.repair), game.money + save.bank);
     return `<div class="row"><span>${name} <b class="${Rules.damageColor(game.damage[p])}">${pct} %</b></span>`
       + `<button data-repair="${p}" ${cost ? '' : 'disabled'}>${pct ? `Réparer · ${cost} $` : 'Neuf'}</button></div>`;
   }).join('');
   renderShop($('garageShop'));
 }
-// liste des Upgrades du Garage : payés avec l'argent en poche, Stars en plus pour les niveaux du haut ; gardés pour les Runs suivants
+// liste des Upgrades du Garage : payés avec l'argent en poche puis la Bank, Stars en plus pour les niveaux du haut ; gardés pour les Runs suivants
 function renderShop(el) {
-  el.innerHTML = `<div class="row"><span>En poche : <b>${game.money} $</b></span><span>⭐ ${save.stars}</span></div>`
+  el.innerHTML = `<div class="row"><span>En poche : <b>${game.money} $</b> · Banque : <b>${save.bank} $</b></span><span>⭐ ${save.stars}</span></div>`
     + Object.entries(Rules.UPGRADES).map(([id, u]) => {
       const have = save.upgrades[id] || 0, lv = u.levels[have];
       const req = u.requires && !save.upgrades[u.requires] ? ` <small>(${Rules.UPGRADES[u.requires].levels[0].name} requis)</small>` : '';
@@ -2035,7 +2026,6 @@ $('depositBtn').onclick = () => {
   storeSave(save); showSave(); renderBank();
 };
 $('bankLeave').onclick = leavePlace;
-addEventListener('input', e => { if (e.target.closest('.withdraw')) showSave(); });
 addEventListener('click', e => {
   const b = e.target.closest('.shop button');
   if (!b || game.state !== 'garage') return;
@@ -2043,8 +2033,8 @@ addEventListener('click', e => {
     const r = Rules.buyUpgrade(save, b.dataset.buy, game.money);
     if (r) { ({ save, cash: game.money } = r); upgradeFx = Rules.upgradeEffects(save.upgrades); storeSave(save); showSave(); }
   } else if (b.dataset.repair) {
-    ({ damage: game.damage, money: game.money } = Rules.repair(game.damage, b.dataset.repair, game.money, upgradeFx.repair));
-    renderDamage();
+    ({ damage: game.damage, save, cash: game.money } = Rules.repair(game.damage, b.dataset.repair, save, game.money, upgradeFx.repair));
+    storeSave(save); showSave(); renderDamage();
   }
   renderGarage();
 });
@@ -3024,14 +3014,13 @@ try {
   city = buildCityFromData(data, scene);
   if (!city.spawnPoints.length) throw new Error('aucun point de prise en charge dans city.json');
   minimap.init(data);
-  // Garage : la station-service TOTAL d'OSM, sinon un point fixe (le premier point de prise en charge)
-  // 3 Garages : les stations-service d'OSM, complétées par les points de prise en charge les plus éloignés des autres
-  const spotOf = new Map(city.spawnPoints.map(s => [s.zone, s]));
-  const fuel = [...new Set(city.destinations.filter(d => d.kind === 'fuel').map(d => d.spot.zone))].slice(0, 3);
-  for (const z of Rules.spreadOut(city.spawnPoints.map(s => s.zone), fuel, 3)) places.push({ kind: 'garage', spot: spotOf.get(z) });
-  // la Bank : la banque d'OSM, sinon le point de prise en charge le plus loin des Garages
-  const bank = city.destinations.find(d => d.kind === 'bank');
-  places.push({ kind: 'bank', spot: bank ? bank.spot : spotOf.get(Rules.spreadOut(city.spawnPoints.map(s => s.zone), places.map(p => p.spot.zone), 4)[3]) });
+  // 5 Garages : les stations-service d'OSM, complétées par les points de prise en charge les plus éloignés des autres lieux ;
+  // puis 3 Banks (#28) : les banques d'OSM, complétées de même (loin des Garages et des autres Banks)
+  const spotOf = new Map(city.spawnPoints.map(s => [s.zone, s])), zones = city.spawnPoints.map(s => s.zone);
+  const osm = kind => [...new Set(city.destinations.filter(d => d.kind === kind).map(d => d.spot.zone))];
+  const garages = Rules.spreadOut(zones, osm('fuel').slice(0, 5), 5);
+  const all = Rules.spreadOut(zones, [...garages, ...osm('bank').filter(z => !garages.includes(z)).slice(0, 3)], 8);
+  all.forEach((z, i) => places.push({ kind: i < 5 ? 'garage' : 'bank', spot: spotOf.get(z) }));
   for (const p of places) placeMarker(makeMarker(PLACE[p.kind].color), p.spot.zone.x, p.spot.zone.z);
   traffic.init();
   if (npcOk) peds.init(data);

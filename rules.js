@@ -114,10 +114,11 @@ var Rules = {
     };
   },
 
-  // fin de Run : le Score (argent gagné pendant le Run, sans l'argent de départ) devient le best Score s'il le dépasse ;
-  // la Bank ne bouge pas : l'argent en poche non déposé à la Bank est perdu
+  // fin de Run : le Score (argent gagné pendant le Run) devient le best Score s'il le dépasse ;
+  // la Bank gagne 5 % d'intérêts (arrondis au $ inférieur, #28) ; l'argent en poche non déposé à la Bank est perdu
+  BANK_INTEREST: 0.05,
   endRun(save, score) {
-    return { ...save, best: Math.max(save.best, score) };
+    return { ...save, bank: save.bank + Math.floor(save.bank * Rules.BANK_INTEREST), best: Math.max(save.best, score) };
   },
 
   // Bank (#19) : dépôt d'une partie de l'argent en poche (arrondi au $, borné à ce qu'on a) -> { save, cash }
@@ -125,10 +126,10 @@ var Rules = {
     const a = Math.min(cash, Math.max(0, Math.round(amount)));
     return { save: { ...save, bank: save.bank + a }, cash: cash - a };
   },
-  // entre les Runs : retrait de l'argent de départ du prochain Run, le reste reste à la Bank -> { save, cash }
-  withdraw(save, amount) {
-    const a = Math.min(save.bank, Math.max(0, Math.round(amount)));
-    return { save: { ...save, bank: save.bank - a }, cash: a };
+  // Garage (#28) : dépense `cost` $ avec l'argent en poche d'abord, puis la Bank pour le reste (cost <= cash + bank) -> { save, cash }
+  pay(save, cash, cost) {
+    const fromCash = Math.min(cash, cost);
+    return { save: { ...save, bank: save.bank - (cost - fromCash) }, cash: cash - fromCash };
   },
 
   // lieux répartis dans la ville (Garages, Bank) : complète `chosen` jusqu'à n lieux en prenant à chaque fois
@@ -180,11 +181,11 @@ var Rules = {
     return 10 + r * (waiting < 4 ? 5 : 30);
   },
 
-  // Garage : réparer une Part coûte perPct $ par % (arrondi au $ supérieur), payé avec l'argent du Run ;
-  // s'il ne suffit pas, la Part est réparée d'autant que l'argent le permet. -> { damage, money }
-  repair(damage, part, money, perPct = 1) {
-    const spent = Math.min(money, Math.ceil(damage[part] * perPct));
-    return { damage: { ...damage, [part]: Math.max(0, damage[part] - spent / perPct) }, money: money - spent };
+  // Garage : réparer une Part coûte perPct $ par % (arrondi au $ supérieur), payé avec l'argent en poche puis la Bank (#28) ;
+  // s'ils ne suffisent pas, la Part est réparée d'autant que l'argent le permet. -> { damage, save, cash }
+  repair(damage, part, save, cash, perPct = 1) {
+    const spent = Math.min(cash + save.bank, Math.ceil(damage[part] * perPct));
+    return { damage: { ...damage, [part]: Math.max(0, damage[part] - spent / perPct) }, ...Rules.pay(save, cash, spent) };
   },
 
   // catalogue des Upgrades (ordre = ordre d'affichage au Garage) : save.upgrades[id] = nombre de niveaux achetés.
@@ -281,12 +282,13 @@ var Rules = {
     return along.slice(0, -1).map((_, i) => i).filter(i => t(i) < road).sort((a, b) => t(a) - t(b));
   },
 
-  // achat du niveau suivant d'un Upgrade, au Garage pendant un Run, payé avec l'argent en poche (cash) ; les Stars viennent
-  // de la sauvegarde -> { save, cash }, ou null (inconnu, au max, Upgrade requis manquant, argent ou Stars insuffisants)
+  // achat du niveau suivant d'un Upgrade, au Garage pendant un Run, payé avec l'argent en poche (cash) puis la Bank (#28) ;
+  // les Stars viennent de la sauvegarde -> { save, cash }, ou null (inconnu, au max, Upgrade requis manquant, argent ou Stars insuffisants)
   buyUpgrade(save, id, cash) {
     const u = Rules.UPGRADES[id], have = save.upgrades[id] || 0, lv = u && u.levels[have];
-    if (!lv || (u.requires && !(save.upgrades[u.requires] > 0)) || cash < lv.cost || save.stars < (lv.stars || 0)) return null;
-    return { save: { ...save, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } }, cash: cash - lv.cost };
+    if (!lv || (u.requires && !(save.upgrades[u.requires] > 0)) || cash + save.bank < lv.cost || save.stars < (lv.stars || 0)) return null;
+    const p = Rules.pay(save, cash, lv.cost);
+    return { save: { ...p.save, stars: save.stars - (lv.stars || 0), upgrades: { ...save.upgrades, [id]: have + 1 } }, cash: p.cash };
   },
 };
 if (typeof module !== 'undefined') module.exports = Rules;

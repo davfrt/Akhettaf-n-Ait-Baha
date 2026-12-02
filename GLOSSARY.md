@@ -7,7 +7,7 @@ An arcade taxi game set in the real streets of Aït Baha: pick up **Clients**, d
 ### Progression
 
 **Run**:
-One playthrough, from the start until game over. Each run starts with a fresh, undamaged taxi.
+One playthrough, from the start until game over. **Damage** carries over to the next run (a **Part** at 100 % comes back at 90 %).
 _Avoid_: Game, life, session
 
 **Score**:
@@ -69,3 +69,14 @@ _Avoid_: Health, HP
 **Part**:
 A section of the taxi that takes **Damage** separately and degrades driving in its own way.
 _Avoid_: Component, module
+
+**Vehicle**:
+What the player drives (tuk-tuk, petit taxi, grand taxi, ...). Bought in a **Garage** and kept forever; each keeps its own **Damage**, **Upgrades** are shared.
+_Avoid_: Car (traffic cars are not Vehicles), taxi when the type matters
+
+**Horn**:
+Free from the start; clears cars and pedestrians ahead. The Klaxon fou **Upgrade** makes it stronger.
+_Avoid_: Honk (as a noun), klaxon (except the Upgrade name)
+
+**Near miss**:
+Passing close to a car or pedestrian at speed without touching it; adds to the **Tip**.

@@ -100,8 +100,33 @@ var Rules = {
   // couleur d'une Part sur le HUD
   damageColor(pct) { return pct < 40 ? 'green' : pct < 75 ? 'yellow' : 'red'; },
 
-  // multiplicateur de l'effet d'une Part abîmée (Engine : vitesse max, Steering : braquage, Brakes : freinage)
-  damageFactor(pct) { return 1 - pct / 200; },
+  // #27 : effet de chaque Part sur la conduite à 100 % de Damage (proportionnel en dessous). Body : visuel seulement.
+  // speed/accel (Engine), brake/reverse (Brakes) : perte relative ; pull : braquage permanent vers la droite (fraction du volant)
+  // En rouge (≥ 75 %) s'ajoutent : coupures moteur (cutPerSec par seconde, cutTime s), braquage parasite ±wobble à vitesse,
+  // ±brakePull au freinage
+  DAMAGE_FX: { speed: 0.4, accel: 0.5, pull: 0.25, brake: 0.6, reverse: 0.5, cutPerSec: 0.35, cutTime: 0.6, wobble: 0.5, brakePull: 0.6 },
+
+  // multiplicateurs de conduite (1 = neuf) et braquage parasite permanent (< 0 : vers la droite)
+  damageDrive(d) {
+    const fx = Rules.DAMAGE_FX, e = d.engine / 100, b = d.brakes / 100;
+    return { speed: 1 - fx.speed * e, accel: 1 - fx.accel * e, brake: 1 - fx.brake * b, reverse: 1 - fx.reverse * b, pull: d.steering ? -fx.pull * d.steering / 100 : 0 };
+  },
+  // effets aléatoires du rouge ; r : tirage dans [0, 1) (Math.random() en jeu)
+  // durée de coupure moteur qui commence pendant ce pas de dt secondes (0 : pas de coupure)
+  powerCut(engine, r, dt) { return engine >= 75 && r < Rules.DAMAGE_FX.cutPerSec * dt ? Rules.DAMAGE_FX.cutTime : 0; },
+  // braquage parasite de la direction (à multiplier par la vitesse relative)
+  wobble(steering, r) { return steering >= 75 ? (r * 2 - 1) * Rules.DAMAGE_FX.wobble : 0; },
+  // braquage parasite au freinage, côté tiré à chaque coup de frein
+  brakePull(brakes, r) { return brakes >= 75 ? (r < 0.5 ? -1 : 1) * Rules.DAMAGE_FX.brakePull : 0; },
+  // lignes d'alerte du HUD : une par Part à ≥ 40 % (Body n'en a pas)
+  damageWarnings(d) {
+    const red = p => d[p] >= 75, out = [];
+    const add = (part, text) => d[part] >= 40 && out.push({ part, color: Rules.damageColor(d[part]), text });
+    add('engine', `Vitesse max −${Math.round(Rules.DAMAGE_FX.speed * d.engine)} %${red('engine') ? ', coupures' : ''}`);
+    add('steering', `La direction tire${red('steering') ? ' et vibre' : ''}`);
+    add('brakes', `Freinage et marche arrière plus faibles${red('brakes') ? ', tire au freinage' : ''}`);
+    return out;
+  },
 
   // taxi qui touche un piéton (vitesse en m/s, < 0 en marche arrière) ; seuils × GAME_SPEED
   pedHit(speed) {

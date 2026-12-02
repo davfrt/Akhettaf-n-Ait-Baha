@@ -1734,6 +1734,11 @@ let upgradeFx;   // Rules.vehicleEffects : Upgrades achetés × Vehicle conduit 
 function applyVehicle() {
   upgradeFx = Rules.vehicleEffects(save.upgrades, save.vehicle);
   taxi.root.remove(taxi.body);
+  if (taxi.body !== taxiGLB) taxi.body.traverse(o => {   // modèle en boîtes jeté : libère sa mémoire GPU (le GLB, lui, est réutilisé)
+    if (!o.isMesh) return;
+    o.geometry.dispose();
+    for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
+  });
   taxi.body = save.vehicle === 'taxi' && taxiGLB || buildVehicle(save.vehicle);
   const size = new THREE.Box3().setFromObject(taxi.body).getSize(new THREE.Vector3());   // mesuré avant d'être tourné avec le taxi
   const [w, l] = taxi.body.userData.size || [size.x, size.z];

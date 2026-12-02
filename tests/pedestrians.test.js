@@ -2,14 +2,18 @@ const test = require('node:test');
 const assert = require('node:assert');
 const Rules = require('../rules.js');
 
-test('pedHit: en marche avant au-dessus de 15 km/h, c\'est la fin de la partie', () => {
-  assert.equal(Rules.pedHit(4.2), 'gameOver');  // 15,1 km/h
-  assert.equal(Rules.pedHit(17), 'gameOver');
+const G = Rules.GAME_SPEED;   // #31 : seuils de vitesse × GAME_SPEED
+
+test("pedHit: en marche avant au-dessus de 15 km/h × GAME_SPEED, c'est la fin de la partie", () => {
+  assert.equal(Rules.pedHit(4.2 * G), 'gameOver');  // 15,1 km/h × G
+  assert.equal(Rules.pedHit(17 * G), 'gameOver');
 });
 
-test('pedHit: sous 15 km/h ou en marche arrière, petit choc (−5 $)', () => {
-  assert.equal(Rules.pedHit(4.1), 'bump');   // 14,8 km/h
-  assert.equal(Rules.pedHit(-6), 'bump');    // marche arrière à fond (~22 km/h)
+test('pedHit: sous 15 km/h × GAME_SPEED ou en marche arrière, petit choc (−5 $)', () => {
+  assert.equal(Rules.pedHit(4.1 * G), 'bump');   // 14,8 km/h × G
+  assert.equal(Rules.pedHit(-6 * G), 'bump');    // marche arrière à fond
+  assert.equal(Rules.pedHit(1.4 * G), null);     // sous 1,5 m/s × G : rien
+  assert.equal(Rules.pedHit(1.6 * G), 'bump');
 });
 
 test('mayStartCrossing: le taxi doit être au-delà de sa distance de freinage + 1,5 s', () => {

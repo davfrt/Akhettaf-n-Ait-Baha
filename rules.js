@@ -1,6 +1,9 @@
 // Règles du jeu pures (sans THREE ni DOM), testées sous Node : node --test tests/
 // Script classique, pas un module ES : un import local casserait l'ouverture en file://
 var Rules = {
+  // #31 : tout le jeu va GAME_SPEED fois plus vite, mêmes proportions. Vitesses × GAME_SPEED, accélérations × GAME_SPEED²
+  // (même distance de freinage en mètres, temps pour atteindre la vitesse max ÷ GAME_SPEED comme tout le reste)
+  GAME_SPEED: 1.25,
   // Fare d'une course : 10 $ + 0,08 $ par mètre de rue + 1 $ par virage, × facteur d'argent du Tier
   fare(distance, turns, tierFactor = 1) { return Math.round((10 + distance * 0.08 + turns) * tierFactor); },
   // Tip : jusqu'à 50 % du Fare, proportionnel au remplissage de la barre à la dépose ; comfort > 1 : la barre se vide moins vite
@@ -8,8 +11,8 @@ var Rules = {
     const full = Math.max(0, 1 - (1 - timeLeft / timeAllot) / comfort);
     return Math.round(fare * 0.5 * full);
   },
-  // temps alloué à une course (s) : distance par les rues / 10,5 m/s + 2 s par virage, × Tier, × resserrement du Run
-  rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / 10.5 + turns * 2) * tierFactor * tightening; },
+  // temps alloué à une course (s) : distance par les rues / (10,5 m/s × GAME_SPEED) + 2 s par virage, × Tier, × resserrement du Run
+  rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / (10.5 * Rules.GAME_SPEED) + turns * 2) * tierFactor * tightening; },
   // secondes ajoutées au Ride time (avant Tier et resserrement) selon l'écart entre le cap du taxi à la montée et la
   // direction du premier tronçon : demi-tour (> 135°) +6 s, de travers (45° à 135°) +3 s, dans le bon sens 0
   headingBonus(taxiHeading, legHeading) {
@@ -37,8 +40,10 @@ var Rules = {
   },
 
   // Damage (%) infligés à chaque Part touchée selon la vitesse d'impact (km/h), interpolée entre repères
-  // (rien sous 5 km/h : frôler un mur au pas ne casse rien) ; au-delà du dernier repère, même pente
+  // (rien sous 5 km/h : frôler un mur au pas ne casse rien) ; au-delà du dernier repère, même pente.
+  // Repères en km/h × GAME_SPEED : un choc à la vitesse max coûte toujours autant
   impactDamage(kmh) {
+    kmh /= Rules.GAME_SPEED;
     const P = [[5, 0], [10, 5], [40, 25], [60, 50]];
     if (kmh <= P[0][0]) return 0;
     let i = 1;
@@ -84,10 +89,10 @@ var Rules = {
   // multiplicateur de l'effet d'une Part abîmée (Engine : vitesse max, Steering : braquage, Brakes : freinage)
   damageFactor(pct) { return 1 - pct / 200; },
 
-  // taxi qui touche un piéton (vitesse en m/s, < 0 en marche arrière)
+  // taxi qui touche un piéton (vitesse en m/s, < 0 en marche arrière) ; seuils × GAME_SPEED
   pedHit(speed) {
-    if (speed > 15 / 3.6) return 'gameOver';
-    return Math.abs(speed) > 1.5 ? 'bump' : null;
+    if (speed > 15 / 3.6 * Rules.GAME_SPEED) return 'gameOver';
+    return Math.abs(speed) > 1.5 * Rules.GAME_SPEED ? 'bump' : null;
   },
 
   // un piéton ne s'engage sur la chaussée que si le taxi (à dist m) peut s'arrêter avec 1,5 s de marge

@@ -57,12 +57,6 @@ test('damageColor: vert sous 40 %, jaune sous 75 %, rouge au-dessus', () => {
   assert.equal(Rules.damageColor(75), 'red');
 });
 
-test('damageFactor: une Part neuve ne pénalise pas, à 100 % elle divise son effet par deux', () => {
-  assert.equal(Rules.damageFactor(0), 1);
-  assert.equal(Rules.damageFactor(50), 0.75);
-  assert.equal(Rules.damageFactor(100), 0.5);
-});
-
 test('crashTimeLoss: un choc retire Damage % ÷ 5 s à la barre de chaque Client à bord (#26)', () => {
   assert.equal(Rules.crashTimeLoss(Rules.impactDamage(10 * G)), 1);
   assert.equal(Rules.crashTimeLoss(Rules.impactDamage(40 * G)), 5);

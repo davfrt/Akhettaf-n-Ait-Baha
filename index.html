@@ -28,14 +28,22 @@
   #money small { display:block; font-size:13px; color:#fff; opacity:.85; font-weight:500; }
   #speed { bottom:22px; right:16px; background:var(--panel); padding:8px 14px; border-radius:10px; font-size:28px; font-variant-numeric:tabular-nums; text-align:right; }
   #speed span { font-size:14px; opacity:.8; }
-  /* Damage par Part : vue de dessus du taxi (avant en haut), au-dessus de #speed pour garder les deux lisibles */
-  #damage { bottom:100px; right:16px; background:var(--panel); padding:8px 10px; border-radius:10px; }
-  #damage .car { display:grid; grid-template:14px 30px 12px / 7px 24px 7px; gap:3px; }
-  #damage i { border-radius:3px; background:var(--green); }
-  #damage [data-part=engine] { grid-column:1 / -1; border-radius:8px 8px 3px 3px; }
-  #damage [data-part=brakes] { grid-column:1 / -1; border-radius:3px 3px 6px 6px; }
-  #damage i.yellow { background:var(--yellow); }
-  #damage i.red { background:var(--red); }
+  /* Damage par Part (#27) : vue de dessus du taxi (avant en haut), au-dessus de #speed ; les alertes à sa gauche
+     (pas dessous : le panneau grandirait vers le haut jusqu'au klaxon, bottom:190px) */
+  #damage { bottom:100px; right:16px; background:var(--panel); padding:6px 8px; border-radius:10px; }
+  #damage > div { display:flex; align-items:center; gap:8px; }
+  #damage .car { width:38px; height:66px; display:block; }
+  #damage .green { --c:var(--green); } #damage .yellow { --c:var(--yellow); } #damage .red { --c:var(--red); }
+  #damage .car [data-part] { fill:var(--c, var(--green)); }
+  #damage .car [data-part=body] { fill:none; stroke:var(--c, var(--green)); stroke-width:2.5; }
+  #damage ul { list-style:none; font-size:13px; max-width:230px; }
+  #damage ul:empty { display:none; }
+  #damage li { display:flex; align-items:center; gap:6px; margin:3px 0; color:var(--c); }
+  #damage li svg { width:22px; height:22px; flex:none; filter:drop-shadow(0 0 3px var(--c)); }
+  #speed .gauge { display:block; position:relative; height:5px; min-width:96px; margin-top:4px; border-radius:3px; overflow:hidden; background:rgba(255,255,255,.2); }
+  #speed .gauge b, #speed .gauge u { position:absolute; top:0; bottom:0; }
+  #speed .gauge b { left:0; background:#fff; }
+  #speed .gauge u { right:0; background:var(--red); }
   #speed small { display:block; font-size:12px; font-weight:500; opacity:.85; }
   #horn { bottom:190px; right:16px; background:var(--panel); padding:6px 10px; border-radius:10px; font-size:18px; }
   #horn.cd { opacity:.45; }
@@ -128,7 +136,18 @@
 <div id="timerBox" class="hud"></div>
 <div id="money" class="hud">0 $<small>0 course</small></div>
 <div id="speed" class="hud">0 <span>km/h</span></div>
-<div id="damage" class="hud" aria-label="Dégâts du taxi"><div class="car"><i data-part="engine"></i><i data-part="steering"></i><i data-part="body"></i><i data-part="steering"></i><i data-part="brakes"></i></div></div>
+<div id="damage" class="hud" aria-label="Dégâts du taxi"><div><ul></ul>
+  <!-- taxi vu de dessus, avant en haut : capot = Engine, roues avant = Steering, coffre = Brakes, contour = Body -->
+  <svg class="car" viewBox="0 0 40 70" aria-hidden="true">
+    <rect data-part="steering" x="1" y="12" width="6" height="12" rx="2"/><rect data-part="steering" x="33" y="12" width="6" height="12" rx="2"/>
+    <rect x="1" y="47" width="6" height="12" rx="2" fill="#15161b"/><rect x="33" y="47" width="6" height="12" rx="2" fill="#15161b"/>
+    <rect x="5" y="2" width="30" height="66" rx="10" fill="#2c2f3a"/>
+    <path data-part="engine" d="M8 21V13Q8 5 20 5Q32 5 32 13V21Z"/>
+    <path d="M9 24H31L28.5 31H11.5Z M11.5 47H28.5L31 52H9Z" fill="#9cc4e8"/>
+    <rect x="11.5" y="32" width="17" height="14" rx="2" fill="#454a59"/><rect x="16" y="36.5" width="8" height="4" rx="1" fill="#e8e8e8"/>
+    <path data-part="brakes" d="M8 54H32V58Q32 65 20 65Q8 65 8 58Z"/>
+    <rect data-part="body" x="5" y="2" width="30" height="66" rx="10"/>
+  </svg></div></div>
 <div id="hint" class="hud"><span id="hintText">Arrête-toi dans la zone</span><div id="hintBar"><div id="hintFill"></div></div></div>
 <div id="horn" class="hud" title="Klaxon (Espace)">📯<small>Espace</small></div>
 <canvas id="minimap" class="hud"></canvas>
@@ -1083,6 +1102,7 @@ function buildTaxi() {
 }
 
 const taxi = { pos: new THREE.Vector3(), heading: 0, speed: 0, steer: 0, onRoad: true, pitch: 0, roll: 0, body: buildTaxi(), root: new THREE.Group(),
+  cut: 0, braking: false, brakePull: 0, wob: 0, wobT: 0,   // effets aléatoires des Damage en rouge (#27)
   halfW: CFG.CAR_W / 2, halfL: CFG.CAR_L / 2, camBack: 9, camUp: 4.6 };
 
 // Taxi 3D (Higgsfield, SAM 3D) : remplace le taxi en boîtes ; en cas d'échec on garde les boîtes
@@ -1147,6 +1167,41 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (game
 let city = null; // résultat de buildCityFromData
 const _hitAt = { x: 0, z: 0 }; // point de contact du dernier choc contre un bâtiment
 
+// #27 : fumée du capot dès qu'Engine ou Body est jaune (≥ 40 %), plus dense avec les Damage, noire en rouge ;
+// bouffées = sprites (texture dessinée sur un canvas) qui montent, grossissent et s'estompent
+const smokePuffs = (() => {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = c.height = 64;
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0.3, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  const map = new THREE.CanvasTexture(c);
+  return Array.from({ length: 30 }, () => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+    s.visible = false; s.userData.life = 0; scene.add(s);
+    return s;
+  });
+})();
+let smokeAcc = 0, smokeNext = 0;
+function updateSmoke(dt) {
+  const pct = Math.max(game.damage.engine, game.damage.body);
+  smokeAcc += pct >= 40 ? dt * pct / 6 : 0;   // ~7 bouffées/s à 40 %, ~17 à 100 %
+  for (; smokeAcc >= 1; smokeAcc--) {
+    const s = smokePuffs[smokeNext++ % smokePuffs.length], d = taxi.halfL * 0.7;
+    s.position.set(taxi.pos.x + Math.sin(taxi.heading) * d, taxi.root.position.y + 1.8, taxi.pos.z + Math.cos(taxi.heading) * d);
+    s.material.color.setScalar(pct >= 75 ? 0.08 : 0.5);
+    s.userData.life = 1; s.visible = true;
+  }
+  for (const s of smokePuffs) {
+    if (!s.visible) continue;
+    const u = s.userData;
+    if ((u.life -= dt / 1.6) <= 0) { s.visible = false; continue; }
+    s.position.y += dt * 1.6;
+    s.scale.setScalar(1.5 + (1 - u.life) * 3);
+    s.material.opacity = Math.min(1, u.life * 1.3);
+  }
+}
+
 function updateTaxi(dt) {
   const up = keys.KeyW || keys.ArrowUp, down = keys.KeyS || keys.ArrowDown;
   const left = keys.KeyA || keys.ArrowLeft, right = keys.KeyD || keys.ArrowRight;
@@ -1157,14 +1212,19 @@ function updateTaxi(dt) {
   // revêtement sous le taxi : route principale / rue / piste ; hors route = réglages piste + ralentissement hors route
   const feel = SURFACE_FEEL[taxi.onRoad ? nr.seg.road._cls : R_TRACK];
   taxi.shake = feel.shake;
-  const dmg = game.damage, boost = upgradeFx;
+  const dmg = game.damage, boost = upgradeFx, hurt = Rules.damageDrive(dmg);   // #27 : effet de chaque Part abîmée
   // Upgrades : Moteur = vitesse max sur route ; Pneus = moins ralenti sur piste et hors route
   const rough = !taxi.onRoad || nr.seg.road._cls === R_TRACK;
-  const vmax = (taxi.onRoad ? CFG.MAX_SPEED * boost.speed * feel.speed : CFG.OFFROAD_SPEED) * (rough ? boost.grip : 1) * Rules.damageFactor(dmg.engine);
+  const vmax = (taxi.onRoad ? CFG.MAX_SPEED * boost.speed * feel.speed : CFG.OFFROAD_SPEED) * (rough ? boost.grip : 1) * hurt.speed;
+  // Engine en rouge : coupures de puissance aléatoires
+  taxi.cut = taxi.cut > 0 ? taxi.cut - dt : Rules.powerCut(dmg.engine, Math.random(), dt);
 
   let acc = 0;
-  if (up) acc += CFG.ACCEL;
-  if (down) acc -= taxi.speed > 0.5 ? CFG.BRAKE * Rules.damageFactor(dmg.brakes) : CFG.ACCEL * 0.7;
+  if (up && !(taxi.cut > 0)) acc += CFG.ACCEL * hurt.accel;
+  const braking = down && taxi.speed > 0.5;
+  if (braking && !taxi.braking) taxi.brakePull = Rules.brakePull(dmg.brakes, Math.random());   // Brakes en rouge : côté tiré à chaque coup de frein
+  taxi.braking = braking;
+  if (down) acc -= braking ? CFG.BRAKE * hurt.brake : CFG.ACCEL * 0.7 * hurt.reverse;
   taxi.speed += acc * dt;
   taxi.speed *= 1 - CFG.FRICTION * dt;
   if (!up && !down) taxi.speed *= 1 - CFG.COAST * dt;
@@ -1176,13 +1236,15 @@ function updateTaxi(dt) {
   const hL = gy(taxi.pos.x + lx * 1.5, taxi.pos.z + lz * 1.5), hR = gy(taxi.pos.x - lx * 1.5, taxi.pos.z - lz * 1.5);
   const sinSlope = clamp((hF - hB) / 3, -0.6, 0.6);
   taxi.speed -= CFG.GRAVITY_FACTOR * sinSlope * dt;
-  taxi.speed = clamp(taxi.speed, -CFG.MAX_REV, CFG.MAX_SPEED * boost.speed);
+  taxi.speed = clamp(taxi.speed, -CFG.MAX_REV * hurt.reverse, CFG.MAX_SPEED * boost.speed);
   if (!up && !down && Math.abs(taxi.speed) < 0.15) taxi.speed = 0;
 
-  const steerIn = (left ? 1 : 0) - (right ? 1 : 0);
+  // Steering abîmée : le volant tire d'un côté ; en rouge il vibre à vitesse (nouveau tirage toutes les 0,3 s, lissé par taxi.steer)
+  if ((taxi.wobT -= dt) <= 0) { taxi.wobT = 0.3; taxi.wob = Rules.wobble(dmg.steering, Math.random()); }
+  const steerIn = (left ? 1 : 0) - (right ? 1 : 0) + hurt.pull + taxi.wob * Math.min(1, Math.abs(taxi.speed) / CFG.MAX_SPEED) + (braking ? taxi.brakePull : 0);
   taxi.steer += (steerIn - taxi.steer) * Math.min(1, dt * 10);
   const f = clamp(taxi.speed / (5 * GS), -1, 1);
-  taxi.heading += taxi.steer * CFG.TURN_RATE * Rules.damageFactor(dmg.steering) * feel.grip * boost.grip * f * dt;
+  taxi.heading += taxi.steer * CFG.TURN_RATE * feel.grip * boost.grip * f * dt;
 
   taxi.pos.x += Math.sin(taxi.heading) * taxi.speed * dt;
   taxi.pos.z += Math.cos(taxi.heading) * taxi.speed * dt;
@@ -1543,7 +1605,7 @@ function updateRide(dt) {
 const ui = {
   status: $('status'), timerBox: $('timerBox'), money: $('money'), speed: $('speed'),
   hint: $('hint'), hintText: $('hintText'), hintFill: $('hintFill'), flash: $('flash'),
-  damageParts: document.querySelectorAll('#damage [data-part]'), horn: $('horn'),
+  damageParts: document.querySelectorAll('#damage [data-part]'), damageWarn: document.querySelector('#damage ul'), horn: $('horn'),
 };
 // sauvegarde entre les Runs (Bank, Stars, Upgrades, best Score) ; BEST_KEY = ancien record, encore relu
 const SAVE_KEY = 'taxiNAitBaha.save', BEST_KEY = 'taxiNAitBaha.best';
@@ -1586,7 +1648,10 @@ function updateHUD() {
   const street = taxi.onRoad && nr && nr.seg.road.name ? esc(nr.seg.road.name) : '';
   ui.horn.classList.toggle('cd', game.hornCD > 0);
   ui.horn.lastChild.textContent = game.hornCD > 0 ? `${Math.ceil(game.hornCD)} s` : 'Espace';
-  ui.speed.innerHTML = `${Math.round(Math.abs(taxi.speed) * 3.6)} <span>km/h</span>${taxi.onRoad ? (street ? `<small>${street}</small>` : '') : '<small>Hors route</small>'}`;
+  // jauge : zone rouge au-dessus de la vitesse max réduite par l'Engine abîmé (#27)
+  const top = CFG.MAX_SPEED * upgradeFx.speed, lost = 1 - Rules.damageDrive(game.damage).speed;
+  const gauge = `<i class="gauge"><u style="width:${lost * 100}%"></u><b style="width:${Math.min(1, Math.abs(taxi.speed) / top) * 100}%"></b></i>`;
+  ui.speed.innerHTML = `${Math.round(Math.abs(taxi.speed) * 3.6)} <span>km/h</span>${taxi.onRoad ? (street ? `<small>${street}</small>` : '') : '<small>Hors route</small>'}${gauge}`;
 }
 
 /* ============================================================
@@ -1979,8 +2044,18 @@ function damageTaxi(side, kmh) {
   flash('#ff3030', 0.25);
   if (amount >= 1) floatText(`💥 −${Math.round(amount)} %`, `${PART_NAMES[side]} et carrosserie abîmés`, 'bad');
 }
+// voyants du tableau de bord (#27), dessinés en SVG (pas d'image : le jeu doit marcher en file://)
+const WARN_ICONS = {
+  // moteur (« check engine »)
+  engine: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v2h3v2H7L5 10v3H3v-3H1v8h2v-3h2v3h3l2 2h8v-4h2v3h3V9h-3v3h-2V8h-6V6h3V4z"/></svg>',
+  // direction assistée : volant + « ! »
+  steering: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9.5" cy="12" r="7.5"/><path d="M2 12h15M9.5 12v7.5"/><circle cx="9.5" cy="12" r="2" fill="currentColor"/><path d="M21.5 5v9" stroke-width="2.6"/><circle cx="21.5" cy="18" r="1.4" fill="currentColor" stroke="none"/></svg>',
+  // freins : « (!) »
+  brakes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="6.5"/><path d="M5 5.5a9.5 9.5 0 0 0 0 13M19 5.5a9.5 9.5 0 0 1 0 13"/><path d="M12 8v5" stroke-width="2.4"/><circle cx="12" cy="15.6" r="1.2" fill="currentColor" stroke="none"/></svg>',
+};
 function renderDamage() {
-  for (const el of ui.damageParts) el.className = Rules.damageColor(game.damage[el.dataset.part]);
+  for (const el of ui.damageParts) el.setAttribute('class', Rules.damageColor(game.damage[el.dataset.part]));   // SVG : className en lecture seule
+  ui.damageWarn.innerHTML = Rules.damageWarnings(game.damage).map(w => `<li class="${w.color}">${WARN_ICONS[w.part]}${w.text}</li>`).join('');
 }
 
 function gameOver(reason) {
@@ -3045,6 +3120,7 @@ function loop(now) {
 
   if (game.state === 'play') {
     updateTaxi(dt);
+    updateSmoke(dt);
     if (game.state === 'play') updateRide(dt);
     if (game.state === 'play') updatePlaces(dt);
     game.hornCD = Math.max(0, game.hornCD - dt);

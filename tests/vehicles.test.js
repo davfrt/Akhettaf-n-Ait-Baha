@@ -93,3 +93,12 @@ test('dropPay: Vehicle multipliers apply to the Fare and to the whole Tip, Near 
   const trolley = Rules.vehicleEffects({}, 'trolley');
   assert.deepStrictEqual(Rules.dropPay(40, 0, 0, 10, trolley, 0), { fare: 60, tip: 0 });    // Fare × 1,5, barre vide
 });
+
+test('driveVehicle: switches to an owned Vehicle, keeping every Damage; refuses one not owned', () => {
+  const save = { ...Rules.readSave(null), vehicles: ['tuktuk', 'camel'], damage: { tuktuk: { engine: 30 }, camel: { engine: 5 } } };
+  const s = Rules.driveVehicle(save, 'camel');
+  assert.strictEqual(s.vehicle, 'camel');
+  assert.deepStrictEqual(s.damage, save.damage);
+  assert.strictEqual(save.vehicle, 'tuktuk');   // sauvegarde d'origine intacte
+  assert.strictEqual(Rules.driveVehicle(save, 'rally'), null);
+});

@@ -328,6 +328,8 @@ var Rules = {
     const p = Rules.pay(save, cash, v.price);
     return { save: { ...p.save, vehicles: [...save.vehicles, id], vehicle: id, damage: { ...save.damage, [id]: Rules.carryDamage() } }, cash: p.cash };
   },
+  // conduire un Vehicle à soi (au Garage), avec ses propres Damage -> nouvelle sauvegarde, ou null s'il n'est pas à soi
+  driveVehicle(save, id) { return save.vehicles.includes(id) ? { ...save, vehicle: id } : null; },
   // effets de conduite du Vehicle conduit : upgradeEffects × ses stats, + ses particularités (voir VEHICLES)
   vehicleEffects(upgrades, id) {
     const v = Rules.VEHICLES[id] || Rules.VEHICLES.tuktuk, fx = Rules.upgradeEffects(upgrades);

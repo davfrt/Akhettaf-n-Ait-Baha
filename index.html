@@ -2366,7 +2366,8 @@ addEventListener('click', e => {
   } else if (b.dataset.vehicle) {
     // Vehicle (#23) : acheter (il devient celui qu'on conduit) ou conduire un Vehicle à soi, avec ses propres Damage
     const id = b.dataset.vehicle;
-    const r = save.vehicles.includes(id) ? { save: { ...save, vehicle: id }, cash: game.money } : Rules.buyVehicle(save, id, game.money);
+    const driven = Rules.driveVehicle(save, id);
+    const r = driven ? { save: driven, cash: game.money } : Rules.buyVehicle(save, id, game.money);
     if (r) { ({ save, cash: game.money } = r); applyVehicle(); game.damage = save.damage[save.vehicle]; storeSave(save); showSave(); renderDamage(); }
   }
   renderGarage();

@@ -29,7 +29,7 @@ _Avoid_: Shop, workshop
 ### Rides
 
 **Client**:
-A person waiting on the map to be driven somewhere. Stays until the player picks them up.
+A person waiting on the map to be driven somewhere. Waits with a patience ring and walks away if not picked up in time (90 s, shiny 45 s).
 _Avoid_: Passenger (once aboard, still a Client), customer
 
 **Ride**:

@@ -1386,7 +1386,7 @@ function makeMarker(color) {
   ring.renderOrder = disc.renderOrder = 4; // après les routes (renderOrder 1-3, transparentes) : sinon elles le recouvrent
   // anneau de patience (#24) au-dessus de la zone d'un Client en attente : se vide, du vert au rouge (updatePatience)
   const patience = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.9, 48),
-    new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthTest: false }));
+    new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide }));   // caché par les bâtiments
   patience.position.y = 4; patience.renderOrder = 5; patience.visible = false;
   g.add(beam, ring, disc, patience);
   Object.assign(g.userData, { beam, ring, disc, patience });
@@ -3341,6 +3341,7 @@ function loop(now) {
   }
 
   for (const mk of pickupMarkers) if (mk.visible) mk.userData.beam.material.opacity = 0.16 + Math.sin(t * 4) * 0.07;
+  if (game.state !== 'play') for (const mk of pickupMarkers) mk.userData.patience.visible = false;   // updatePatience les remontre
   for (const mk of destMarkers) if (mk.visible) {   // la flèche rebondit sur un sol invisible et tourne sur elle-même
     mk.userData.arrow.position.y = 4.6 + Math.abs(Math.sin(t * 3)) * 1.2;   // pointe à 2,3 m au plus bas : au-dessus du taxi
     mk.userData.arrow.rotation.y = t * 1.5;

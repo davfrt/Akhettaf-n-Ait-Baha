@@ -2077,17 +2077,22 @@ const bigMap = {
       g.strokeStyle = colorOf(r); g.lineWidth = 3; g.stroke();
     }
     this.hits = [];
-    rides.forEach(r => {
-      const aboard = game.aboard.includes(r), color = colorOf(r), i = heads.indexOf(r);
-      minimap.drawBlip(g, ...P(r.b.zone.x, r.b.zone.z), 7, color, 'dropoff');
-      if (aboard || i < 0) return;   // à bord : seule la destination compte ; un Group : une seule icône, toutes ses destinations
-      const [ax, ay] = P(r.a.zone.x, r.a.zone.z);
-      g.beginPath(); g.arc(ax, ay, 11, 0, Math.PI * 2); g.fillStyle = color; g.fill();
+    const num = ([x, y], i, color) => {   // numéro de la liste, cliquable
+      g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fillStyle = color; g.fill();
       g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
       g.fillStyle = '#1b1d24'; g.font = '800 13px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(i + 1, ax, ay + 1);
-      this.hits.push([ax, ay, i]);
-      if (r.group) minimap.drawBadge(g, ax + 10, ay - 10, r.group.length, color, !groupFits(r));
+      g.fillText(i + 1, x, y + 1);
+      this.hits.push([x, y, i]);
+    };
+    rides.forEach(r => {
+      const color = colorOf(r), i = heads.indexOf(r), drop = P(r.b.zone.x, r.b.zone.z);
+      // à bord : seule la destination compte, avec son numéro ; un Group : une seule icône, toutes ses destinations
+      if (game.aboard.includes(r)) return num(drop, heads.length + game.aboard.indexOf(r), color);
+      minimap.drawBlip(g, ...drop, 7, color, 'dropoff');
+      if (i < 0) return;
+      const a = P(r.a.zone.x, r.a.zone.z);
+      num(a, i, color);
+      if (r.group) minimap.drawBadge(g, a[0] + 10, a[1] - 10, r.group.length, color, !groupFits(r));
     });
     for (const p of places) drawPlace(g, ...P(p.spot.zone.x, p.spot.zone.z), p.kind);
     // taxi : même flèche que sur la minimap, tournée selon son cap

@@ -2140,6 +2140,11 @@ function hornSound(kind) {
 const hornWave = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
 hornWave.renderOrder = 4; hornWave.visible = false; scene.add(hornWave);
+// fumée et onde du Horn ne sont animées qu'en jeu : à la fin du Run elles resteraient figées
+function clearEffects() {
+  for (const s of smokePuffs) s.visible = false;
+  smokeAcc = 0; hornWave.visible = false;
+}
 function tickHornWave(dt) {
   if (!hornWave.visible) return;
   const k = (hornWave.userData.t += dt) / 0.7;
@@ -2159,6 +2164,7 @@ function startGame() {
   game.money = 0;   // chaque Run part sans argent en poche (#28) ; la Bank ne sert qu'au Garage
   game.earned = 0; game.rides = 0; game.shake = 0; game.hornCD = 0; game.nearTip = 0;
   game.damage = save.damage[save.vehicle]; renderDamage();   // #25 : les Damage du Run précédent ne sont pas réparées
+  clearEffects();
   stop.armed = false;   // si le départ est dans un Garage, il faut d'abord en sortir
   scene.fog.near = 250; scene.fog.far = 1100;
   snapCamera();   // avant peds.spawn : aucun piéton n'apparaît dans le champ de la caméra
@@ -2211,6 +2217,7 @@ function renderDamage() {
 function gameOver(reason) {
   if (game.state !== 'play') return;
   game.state = 'dying';
+  clearEffects();
   game.reason = reason;
   game.dying = reason === 'time' ? 0.9 : 1.3;
   game.damage = Rules.runEndDamage(game.damage, reason, upgradeFx.noEngine); renderDamage();   // oued : moteur noyé
@@ -2223,6 +2230,7 @@ function gameOver(reason) {
 function showEnd() {
   game.state = 'over';
   game.overAt = performance.now();
+  camera.fov = 65; camera.updateProjectionMatrix();   // caméra de vitesse : la vue d'ensemble garde le champ normal
   document.body.classList.remove('playing');
   arrow.visible = false;
   const isNew = game.earned > save.best, bankBefore = save.bank;

@@ -231,23 +231,25 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 /* ============================================================
    CONSTANTES (réglage du gameplay)
    ============================================================ */
+// #31 : vitesses × GS, accélérations × GS² (même freinage en mètres), taux par seconde × GS (mêmes virages, même courbe d'accélération)
+const GS = Rules.GAME_SPEED;
 const CFG = {
-  MAX_SPEED: 17,      // m/s (~61 km/h)
-  OFFROAD_SPEED: 7,   // m/s max hors route (sable / terre)
-  MAX_REV: 6,
-  ACCEL: 13,
-  BRAKE: 26,
-  FRICTION: 0.55,
-  COAST: 0.8,
-  TURN_RATE: 2.3,
+  MAX_SPEED: 17 * GS,      // m/s (~61 km/h × GS)
+  OFFROAD_SPEED: 7 * GS,   // m/s max hors route (sable / terre)
+  MAX_REV: 6 * GS,
+  ACCEL: 13 * GS * GS,
+  BRAKE: 26 * GS * GS,
+  FRICTION: 0.55 * GS,
+  COAST: 0.8 * GS,
+  TURN_RATE: 2.3 * GS,
   CAR_W: 1.7, CAR_L: 3.4,
 
   ZONE_R: 4.2,
-  STOP_SPEED: 2,
+  STOP_SPEED: 2 * GS,
   BOARD_TIME: 1.0,
   DROP_TIME: 0.6,
 
-  GRAVITY_FACTOR: 4,  // effet de pente arcade : la montée freine, la descente accélère
+  GRAVITY_FACTOR: 4 * GS * GS,  // effet de pente arcade : la montée freine, la descente accélère
   RIDE_MIN: 15,       // chrono minimum (s) d'une course très courte
   MIN_TRIP: 150,      // distance visée à vol d'oiseau entre prise en charge et dépose (m)
   MAX_TRIP: 600,      // distance max par les rues entre prise en charge et dépose (m)
@@ -1166,7 +1168,7 @@ function updateTaxi(dt) {
   taxi.speed += acc * dt;
   taxi.speed *= 1 - CFG.FRICTION * dt;
   if (!up && !down) taxi.speed *= 1 - CFG.COAST * dt;
-  if (taxi.speed > vmax) taxi.speed -= (taxi.speed - vmax) * Math.min(1, 3 * dt); // le sable freine
+  if (taxi.speed > vmax) taxi.speed -= (taxi.speed - vmax) * Math.min(1, 3 * GS * dt); // le sable freine
   // pente : on échantillonne le sol 1,5 m devant / derrière / à gauche / à droite
   const fx0 = Math.sin(taxi.heading), fz0 = Math.cos(taxi.heading), lx = fz0, lz = -fx0;
   const gy = (x, z) => city.groundY(x, z, city.nearestRoad(x, z, 8));
@@ -1179,7 +1181,7 @@ function updateTaxi(dt) {
 
   const steerIn = (left ? 1 : 0) - (right ? 1 : 0);
   taxi.steer += (steerIn - taxi.steer) * Math.min(1, dt * 10);
-  const f = clamp(taxi.speed / 5, -1, 1);
+  const f = clamp(taxi.speed / (5 * GS), -1, 1);
   taxi.heading += taxi.steer * CFG.TURN_RATE * Rules.damageFactor(dmg.steering) * feel.grip * boost.grip * f * dt;
 
   taxi.pos.x += Math.sin(taxi.heading) * taxi.speed * dt;
@@ -2328,7 +2330,7 @@ const peds = {
     const cfg = model.cfg;
     return {
       idx, model, name: cfg.names[k % cfg.names.length], holder, mixer, action, bones, rnd,
-      speed: cfg.elderly ? 0.8 + rnd() * 0.2 : 1.1 + rnd() * 0.3,
+      speed: (cfg.elderly ? 0.8 + rnd() * 0.2 : 1.1 + rnd() * 0.3) * GS,   // clip joué à speed / CLIP_SPEED : il suit
       e: 0, u: 0, dir: 1, i: 0, bx: 0, bz: 0, yo: 0, dirx: 0, dirz: 1, x: 0, z: 0, heading: 0,
       state: 'walk', pauseIn: 0, idleT: 0, w: 1, look: 0, role: null, hail: 0, hurry: false, honked: 0, tx: 0, tz: 0, fx: 0, fz: 0,
       ox: 0, oz: 0, tox: 0, toz: 0, dodge: 0, stumble: 0, hitCD: 0, acc: 0,
@@ -2428,7 +2430,7 @@ const peds = {
   assignClient(spot, toA) {
     const free = this.list.filter(p => !p.role);
     if (!free.length) return null;
-    const c = spot.client, R = clamp(1.6 * (toA || 100) / 11, 12, 60);  // ~ distance marchée pendant le trajet du taxi
+    const c = spot.client, R = clamp(1.6 * GS * (toA || 100) / (11 * GS), 12, 60);  // ~ distance marchée pendant le trajet du taxi
     let best = null, bd = R;
     for (const p of free) {
       const d = Math.hypot(p.x - c.x, p.z - c.z);
@@ -2514,7 +2516,7 @@ const peds = {
     } else if (p.role === 'boarding') {
       const D = this.door(_door);
       p.w += (1 - p.w) * Math.min(1, dt / 0.2);
-      if ((p.boardT -= dt) <= 0 || this.stepTo(p, D.x, D.z, 2.5 * dt, dt) < 0.3) { p.role = 'inTaxi'; p.holder.visible = false; }
+      if ((p.boardT -= dt) <= 0 || this.stepTo(p, D.x, D.z, 2.5 * GS * dt, dt) < 0.3) { p.role = 'inTaxi'; p.holder.visible = false; }
     } else if (p.role === 'inTaxi') { p.x = taxi.pos.x; p.z = taxi.pos.z; }
     p.hail += clamp(hail - p.hail, -dt / 0.4, dt / 0.4);
     p.yo = city.sidewalkAt(p.x, p.z) ? 0.15 : 0;
@@ -2611,7 +2613,7 @@ const peds = {
       // esquive : le taxi arrive (< 6 m, > 3 m/s, vers le piéton) -> pas de côté en 0,4 s, d'au moins 1,5 m
       // et assez pour sortir du gabarit du taxi (1,5 m ne suffit pas si le taxi arrive pile dans l'axe)
       let lf = dx * fx + dz * fz, lr = dx * rx + dz * rz;
-      const threat = d < 6 && Math.abs(ts) > 3 && (ts > 0 ? lf > 0 : lf < 0) && Math.abs(lr) < taxi.halfW + 1.5;
+      const threat = d < 6 && Math.abs(ts) > 3 * GS && (ts > 0 ? lf > 0 : lf < 0) && Math.abs(lr) < taxi.halfW + 1.5;
       if (threat && p.dodge <= 0) {
         const s0 = lr >= 0 ? 1 : -1, clear = taxi.halfW + PED.R + 0.3;
         p.tox = p.toz = 0;
@@ -2688,8 +2690,8 @@ const TRAFFIC = {
   COUNT: 32,
   SPAWN_R: 220, START_MIN: 35, GAP: 18,          // au départ : à 35–220 m du taxi, à 18 m les unes des autres
   KEEP_R: 260, TELE_MIN: 100, TELE_MAX: 230, HIDE_R: 280,   // plus serré autour du taxi : rues plus animées
-  V_MAIN: 12, V_STREET: 8, V_TURN: 4.5,          // m/s
-  ACC: 3, DEC: 7, BLOCKED_UTURN: 5,              // bloquée 5 s (taxi garé en face…) -> demi-tour
+  V_MAIN: 12 * GS, V_STREET: 8 * GS, V_TURN: 4.5 * GS,   // m/s
+  ACC: 3 * GS * GS, DEC: 7 * GS * GS, BLOCKED_UTURN: 5,              // bloquée 5 s (taxi garé en face…) -> demi-tour
 };
 const CAR_COLORS = [0xf2f2f0, 0xb8bcc2, 0x5a5f66, 0x1f3a68, 0x9c1c1c, 0xd8c9a3, 0x1d1f22, 0x2f5d3a, 0xc9a227, 0x7a2e1f];
 const carDrivable = rd => rd._cls !== R_TRACK && rd.type !== 'service' && rd.type !== 'pedestrian';
@@ -2866,16 +2868,16 @@ const traffic = {
         const a = c.route[j - 1], b = c.route[j], n = c.route[j + 1];
         const ux = G.x[b] - G.x[a], uz = G.z[b] - G.z[a], vx = G.x[n] - G.x[b], vz = G.z[n] - G.z[b];
         const ang = Math.acos(clamp((ux * vx + uz * vz) / ((Math.hypot(ux, uz) * Math.hypot(vx, vz)) || 1), -1, 1));
-        if (ang > 0.5) vt = Math.min(vt, Math.sqrt((TRAFFIC.V_TURN + (1 - ang / Math.PI) * 3) ** 2 + 2 * TRAFFIC.DEC * Math.max(0, c.cum[j] - c.s - 3)));
+        if (ang > 0.5) vt = Math.min(vt, Math.sqrt((TRAFFIC.V_TURN + (1 - ang / Math.PI) * 3 * GS) ** 2 + 2 * TRAFFIC.DEC * Math.max(0, c.cum[j] - c.s - 3)));
       }
       let obst = false;
-      const look = 4 + c.v * 2;
+      const look = 4 + c.v * 2 / GS;   // mêmes mètres : le freinage (DEC × GS²) n'a pas allongé
       const check = (ox, oz, hw, hl, oh) => {   // oh : cap de l'obstacle (son encombrement dépend de son angle)
         const [ow, ol] = Rules.extents(hw, hl, oh - c.heading);
         const dx = ox - c.x, dz = oz - c.z, ahead = dx * fx + dz * fz, lat = dx * rx + dz * rz;
         if (ahead > 0 && ahead < look + c.halfL + ol && Math.abs(lat) < c.halfW + ow + 0.4) {
           const gap = ahead - c.halfL - ol;
-          vt = Math.min(vt, Math.max(0, (gap - 1.5) * 1.2)); obst = true;
+          vt = Math.min(vt, Math.max(0, (gap - 1.5) * 1.2 * GS)); obst = true;
         }
       };
       check(taxi.pos.x, taxi.pos.z, taxi.halfW, taxi.halfL, taxi.heading);
@@ -2883,10 +2885,10 @@ const traffic = {
       for (const p of peds.list) if (p.holder.visible) check(p.x, p.z, PED.R, PED.R, 0);
       // klaxonnée : ralentit et se range contre le trottoir (side 0..1, bord de chaussée w/2 au plus : ni trottoir
       // ni façade) pour laisser passer le taxi, même arrêtée, bloquée ou sonnée
-      if (c.yieldT > 0) { c.yieldT -= dt; vt = Math.min(vt, 3); }
+      if (c.yieldT > 0) { c.yieldT -= dt; vt = Math.min(vt, 3 * GS); }
       c.side = Rules.yieldSide(c.side, c.yieldT > 0, dt);
       if (c.stun > 0) { c.stun -= dt; vt = 0; }
-      c.v += clamp(vt - c.v, -(vt < 1 ? 12 : TRAFFIC.DEC) * dt, TRAFFIC.ACC * dt);
+      c.v += clamp(vt - c.v, -(vt < 1 ? 12 * GS * GS : TRAFFIC.DEC) * dt, TRAFFIC.ACC * dt);
       // bloquée longtemps (taxi arrêté en face, rue bouchée) : demi-tour
       c.blocked = obst && c.v < 0.5 && c.yieldT <= 0 ? c.blocked + dt : 0;   // rangée : attend que le taxi passe
       if (c.blocked > TRAFFIC.BLOCKED_UTURN) { this.uturn(c); continue; }
@@ -2895,11 +2897,11 @@ const traffic = {
       c.s += c.v * dt;
       while (c.cum.length > 3 && c.s > c.cum[1]) { const d0 = c.cum[1]; c.route.shift(); c.roads.shift(); c.cum.shift(); for (let k = 0; k < c.cum.length; k++) c.cum[k] -= d0; c.s -= d0; }
       this.extend(c);
-      const p = this.laneAt(c, c.s, _lane), q = this.laneAt(c, c.s + 3 + c.v * 0.3, _lane2);
+      const p = this.laneAt(c, c.s, _lane), q = this.laneAt(c, c.s + 3 + c.v * 0.3 / GS, _lane2);
       if (c.stun <= 0 || c.yieldT > 0) {   // voiture heurtée : immobile le temps de se remettre, sauf pour se ranger
         const k = 1 - Math.exp(-8 * dt);
         c.x += (p.x - c.x) * k; c.z += (p.z - c.z) * k;
-        if (c.v > 0.2) c.heading += clamp(wrapAng(Math.atan2(q.x - c.x, q.z - c.z) - c.heading), -2.5 * dt, 2.5 * dt);
+        if (c.v > 0.2) c.heading += clamp(wrapAng(Math.atan2(q.x - c.x, q.z - c.z) - c.heading), -2.5 * GS * dt, 2.5 * GS * dt);
       }
 
       // accrochage : le taxi est poussé hors de la voiture (jamais bloqué : marche arrière ou braquage le dégagent) ;
@@ -2913,10 +2915,10 @@ const traffic = {
         const tv = taxi.speed, toward = tv * (tfx * (c.x - taxi.pos.x) + tfz * (c.z - taxi.pos.z)) > 0;
         const closing = -((tv * tfx - c.v * Math.sin(c.heading)) * _push.x + (tv * tfz - c.v * Math.cos(c.heading)) * _push.z);
         if (toward) {
-          taxi.speed = -Math.sign(tv) * Math.min(2, Math.abs(tv) * 0.25);   // petit rebond
+          taxi.speed = -Math.sign(tv) * Math.min(2 * GS, Math.abs(tv) * 0.25);   // petit rebond
           c.v = 0; c.stun = Math.max(c.stun, 1.5);
         }
-        if (closing > 2 && c.hitCD <= 0) {
+        if (closing > 2 * GS && c.hitCD <= 0) {
           c.hitCD = 2; c.v = 0; c.stun = Math.max(c.stun, 1.5);
           damageTaxi(Rules.impactSide(-_push.x, -_push.z, taxi.heading, taxi.halfW, taxi.halfL), closing * 3.6);
         }

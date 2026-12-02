@@ -28,7 +28,7 @@ test('a reinforced Body takes less Damage from the same hit', () => {
   const d = { engine: 0, steering: 0, brakes: 0, body: 0 };
   const fx = Rules.upgradeEffects({ body: 2 });
   assert.ok(Rules.hit(d, 'front', 40, fx.damage).engine < Rules.hit(d, 'front', 40).engine);
-  assert.strictEqual(Rules.hit(d, 'front', 40, 0.5).body, 12.5);   // 25 % at 40 km/h, halved
+  assert.strictEqual(Rules.hit(d, 'front', 40 * Rules.GAME_SPEED, 0.5).body, 12.5);   // 25 % at 40 km/h × GAME_SPEED, halved
 });
 
 test('Comfort keeps a bigger tip for the same time spent', () => {

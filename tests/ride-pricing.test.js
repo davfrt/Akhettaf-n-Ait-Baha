@@ -2,13 +2,20 @@ const test = require('node:test');
 const assert = require('node:assert');
 const Rules = require('../rules.js');
 
-test('rideTime: distance par les rues à 10,5 m/s + 2 s par virage, sans plafond (#26)', () => {
-  assert.equal(Rules.rideTime(420, 3), 46);
-  assert.equal(Rules.rideTime(2100, 0), 200);
+const G = Rules.GAME_SPEED;   // #31 : vitesses du jeu × GAME_SPEED
+
+test('rideTime: distance par les rues à 10,5 m/s × GAME_SPEED + 2 s par virage ÷ GAME_SPEED, sans plafond (#26, #31)', () => {
+  assert.ok(Math.abs(Rules.rideTime(420, 3) - 46 / G) < 1e-9);   // tout le temps alloué ÷ GAME_SPEED, virages compris
+  assert.ok(Math.abs(Rules.rideTime(2100 * G, 0) - 200) < 1e-9);
+});
+
+test('rideTime: une course est GAME_SPEED fois plus courte en secondes (#31)', () => {
+  assert.equal(Rules.GAME_SPEED, 1.25);
+  assert.equal(Rules.rideTime(2100, 0), 160);
 });
 
 test('rideTime: multiplié par le facteur de Tier et le resserrement du Run', () => {
-  assert.ok(Math.abs(Rules.rideTime(420, 3, 0.75, 0.9) - 31.05) < 1e-9);
+  assert.ok(Math.abs(Rules.rideTime(420, 3, 0.75, 0.9) - 46 / G * 0.675) < 1e-9);
 });
 
 test('fare: 10 $ + 0,08 $ par mètre de rue + 1 $ par virage, arrondi', () => {

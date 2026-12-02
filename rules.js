@@ -83,6 +83,20 @@ var Rules = {
   // le Run s'arrête dès qu'une Part est à 100 %
   wrecked(damage) { return Object.values(damage).some(v => v >= 100); },
 
+  // Damage du Run suivant (#25) : rien n'est réparé en fin de Run, mais une Part à 100 % repart à 90 %
+  // (relu depuis la sauvegarde : une valeur absente ou invalide compte pour 0)
+  PARTS: ['engine', 'steering', 'brakes', 'body'],
+  carryDamage(damage) {
+    const d = {};
+    for (const p of Rules.PARTS) {
+      const v = Number.isFinite(damage?.[p]) && damage[p] > 0 ? damage[p] : 0;
+      d[p] = v >= 100 ? 90 : v;
+    }
+    return d;
+  },
+  // Damage à la fin du Run : tomber dans l'oued noie le moteur (Engine à 100 %)
+  runEndDamage(damage, reason) { return reason === 'water' ? { ...damage, engine: 100 } : damage; },
+
   // couleur d'une Part sur le HUD
   damageColor(pct) { return pct < 40 ? 'green' : pct < 75 ? 'yellow' : 'red'; },
 
@@ -116,6 +130,7 @@ var Rules = {
       stars: num(s.stars),
       upgrades: s.upgrades && typeof s.upgrades === 'object' && !Array.isArray(s.upgrades) ? s.upgrades : {},
       best: Math.max(num(s.best), num(Number(legacyBest))),
+      damage: Rules.carryDamage(s.damage),   // shortcut: un seul taxi, à passer par Vehicle avec #23
     };
   },
 

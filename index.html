@@ -153,7 +153,7 @@
       <span><kbd>Z</kbd>/<kbd>W</kbd> <kbd>↑</kbd></span><span>Accélérer</span>
       <span><kbd>S</kbd> <kbd>↓</kbd></span><span>Freiner / marche arrière</span>
       <span><kbd>Q</kbd>/<kbd>A</kbd> <kbd>D</kbd> <kbd>←</kbd><kbd>→</kbd></span><span>Tourner</span>
-      <span><kbd>Espace</kbd></span><span>Klaxon (amélioration)</span>
+      <span><kbd>Espace</kbd></span><span>Klaxon</span>
       <span><kbd>Échap</kbd></span><span>Pause</span>
       <span><kbd>M</kbd> / clic minimap</span><span>Grande carte des clients</span>
     </div>
@@ -1551,7 +1551,6 @@ function updateHUD() {
   // nom de la rue (si la rue a un nom dans OSM)
   const nr = city.nearestRoad(taxi.pos.x, taxi.pos.z, 8);
   const street = taxi.onRoad && nr && nr.seg.road.name ? esc(nr.seg.road.name) : '';
-  ui.horn.style.display = save.upgrades.horn ? '' : 'none';   // icône seulement une fois le Klaxon acheté
   ui.horn.classList.toggle('cd', game.hornCD > 0);
   ui.horn.lastChild.textContent = game.hornCD > 0 ? `${Math.ceil(game.hornCD)} s` : 'Espace';
   ui.speed.innerHTML = `${Math.round(Math.abs(taxi.speed) * 3.6)} <span>km/h</span>${taxi.onRoad ? (street ? `<small>${street}</small>` : '') : '<small>Hors route</small>'}`;
@@ -1848,14 +1847,47 @@ const bigMap = {
       + game.aboard.map(r => `<li><b style="background:#ffcc1f">✓</b>À bord : ${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}</li>`).join('');
   },
 };
-// Klaxon (#14) : les piétons devant (< 25 m) quittent la chaussée, les voitures devant (< 30 m) se rangent
+// Horn (#29) : gratuit, Klaxon fou = Upgrade ; les piétons devant regagnent le trottoir, les voitures devant se rangent
 function honk() {
-  if (!Rules.hornReady(save.upgrades.horn || 0, game.hornCD)) return;
-  game.hornCD = Rules.HORN_COOLDOWN;
+  if (game.hornCD > 0) return;
+  const h = Rules.horn(save.upgrades.horn);
+  game.hornCD = h.cooldown;
   const ahead = (x, z, r) => Rules.hornAhead(x - taxi.pos.x, z - taxi.pos.z, taxi.heading, r);
-  for (const p of peds.list) if (!p.role && ahead(p.x, p.z, 25)) peds.honked(p);
-  for (const c of traffic.cars) if (c.mesh.visible && ahead(c.x, c.z, 30)) c.yieldT = 4;
+  for (const p of peds.list) if (!p.role && ahead(p.x, p.z, h.peds)) peds.honked(p);
+  for (const c of traffic.cars) if (c.mesh.visible && ahead(c.x, c.z, h.cars)) { c.yieldT = 6; c.horn = h; }
+  hornSound(h.fou);
+  hornWave.userData.t = 0; hornWave.visible = true;
   floatText('Pouet pouet !', '', '');
+}
+// son du Horn en oscillateurs Web Audio (aucun fichier à charger : le jeu doit marcher en file://)
+let audioCtx = null;
+function hornSound(fou) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = audioCtx.currentTime;
+    // [début s, durée s, fréquences Hz] : « pouet » à deux tons, ou la mélodie de La Cucaracha
+    const notes = fou
+      ? [[0, .1, [392]], [.13, .1, [392]], [.26, .1, [392]], [.39, .25, [523]], [.68, .35, [659]]]
+      : [[0, .12, [370, 466]], [.16, .3, [330, 415]]];
+    for (const [at, len, fs] of notes) for (const f of fs) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = fou ? 'square' : 'sawtooth'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.08, t0 + at); g.gain.exponentialRampToValueAtTime(0.001, t0 + at + len);
+      o.connect(g).connect(audioCtx.destination); o.start(t0 + at); o.stop(t0 + at + len);
+    }
+  } catch {}   // pas d'audio : le Horn agit quand même
+}
+// onde au sol autour du taxi quand il klaxonne : s'élargit jusqu'à 14 m et s'efface en 0,7 s
+const hornWave = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+hornWave.renderOrder = 4; hornWave.visible = false; scene.add(hornWave);
+function tickHornWave(dt) {
+  if (!hornWave.visible) return;
+  const k = (hornWave.userData.t += dt) / 0.7;
+  if (k >= 1) { hornWave.visible = false; return; }
+  hornWave.position.set(taxi.pos.x, city.heightAt(taxi.pos.x, taxi.pos.z) + 0.3, taxi.pos.z);
+  hornWave.scale.setScalar(2 + k * 12);
+  hornWave.material.opacity = 0.8 * (1 - k);
 }
 
 function startGame() {
@@ -2746,13 +2778,12 @@ const traffic = {
       mesh.rotation.order = 'YXZ'; mesh.visible = false;
       scene.add(mesh);
       this.cars.push({ i, mesh, halfW, halfL, rnd, route: [], roads: [], cum: [], s: 0, x: 0, z: 0, heading: 0, v: 0, pitch: 0,
-        blocked: 0, stun: 0, hitCD: 0, yieldT: 0, side: 0 });
+        blocked: 0, stun: 0, hitCD: 0, yieldT: 0, side: 0, horn: Rules.horn(0) });
     }
     console.info(`[trafic] ${this.cars.length} voitures, ${(this.total / 1000).toFixed(1)} km de rues ouvertes`);
   },
 
   // ---- itinéraire : liste de nœuds du graphe routier, prolongée au hasard (tout droit plus probable)
-  laneOff: rd => rd.w / 4,                                  // milieu de la voie de droite
   pushNode(c, n, rd) {
     const G = city.graph, k = c.route.length;
     c.cum.push(k ? c.cum[k - 1] + Math.hypot(G.x[n] - G.x[c.route[k - 1]], G.z[n] - G.z[c.route[k - 1]]) : 0);
@@ -2782,7 +2813,7 @@ const traffic = {
     const G = city.graph;
     let i = 0; while (i < c.cum.length - 2 && c.cum[i + 1] < s) i++;
     const a = c.route[i], b = c.route[i + 1], l = c.cum[i + 1] - c.cum[i] || 1, t = clamp((s - c.cum[i]) / l, 0, 1);
-    const dx = (G.x[b] - G.x[a]) / l, dz = (G.z[b] - G.z[a]) / l, o = this.laneOff(c.roads[i]) + c.side * Math.max(0, c.roads[i].w / 4 - c.halfW);
+    const dx = (G.x[b] - G.x[a]) / l, dz = (G.z[b] - G.z[a]) / l, o = Rules.laneOffset(c.roads[i].w, c.side, c.halfW, taxi.halfW);
     out.x = G.x[a] + dx * l * t - dz * o; out.z = G.z[a] + dz * l * t + dx * o;
     out.i = i;
     return out;
@@ -2855,10 +2886,18 @@ const traffic = {
       check(taxi.pos.x, taxi.pos.z, taxi.halfW, taxi.halfL, taxi.heading);
       for (const o of this.cars) if (o !== c && o.mesh.visible) check(o.x, o.z, o.halfW, o.halfL, o.heading);
       for (const p of peds.list) if (p.holder.visible) check(p.x, p.z, PED.R, PED.R, 0);
-      // klaxonnée : ralentit et se range contre le trottoir (side 0..1, bord de chaussée w/2 au plus : ni trottoir
-      // ni façade) pour laisser passer le taxi, même arrêtée, bloquée ou sonnée
-      if (c.yieldT > 0) { c.yieldT -= dt; vt = Math.min(vt, 3); }
-      c.side = Rules.yieldSide(c.side, c.yieldT > 0, dt);
+      // klaxonnée (#29) : s'arrête rangée à moitié sur le trottoir (Rules.laneOffset), même bloquée ou sonnée, jusqu'à ce
+      // que le taxi l'ait dépassée (6 s au plus) ; Klaxon fou : 6 s à s'écarter de la trajectoire du taxi, vers le bord
+      // opposé si le taxi passe côté trottoir (point de sa trajectoire le plus proche à plus de 0,5 m à droite)
+      let target = 0;
+      if (c.yieldT > 0) {
+        const along = (c.x - taxi.pos.x) * tfx + (c.z - taxi.pos.z) * tfz;
+        c.yieldT = !c.horn.fou && along < -(c.halfL + taxi.halfL) ? 0 : c.yieldT - dt;
+        target = 1;
+        if (c.horn.fou && (taxi.pos.x + tfx * along - c.x) * -fz + (taxi.pos.z + tfz * along - c.z) * fx > 0.5) target = -1;
+        vt = Math.min(vt, Math.abs(target - c.side) > 0.1 ? 3 : 0);   // roule au pas pour se ranger (pas en crabe), puis s'arrête
+      }
+      c.side = Rules.yieldSide(c.side, target, dt, c.horn.rate);
       if (c.stun > 0) { c.stun -= dt; vt = 0; }
       c.v += clamp(vt - c.v, -(vt < 1 ? 12 : TRAFFIC.DEC) * dt, TRAFFIC.ACC * dt);
       // bloquée longtemps (taxi arrêté en face, rue bouchée) : demi-tour
@@ -2952,6 +2991,7 @@ function loop(now) {
     if (game.state === 'play') updateRide(dt);
     if (game.state === 'play') updatePlaces(dt);
     game.hornCD = Math.max(0, game.hornCD - dt);
+    tickHornWave(dt);
     if (game.state === 'play') peds.update(dt);
     if (game.state === 'play') traffic.update(dt);
     updateHUD();

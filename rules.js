@@ -276,6 +276,14 @@ var Rules = {
     return { order: best.order, arrive: best.arrive };
   },
 
+  // grande carte (#30) : Client sélectionné par défaut dans la liste [Clients en attente (pickups [x, z])…, Clients à bord…]
+  // -> le Client en attente le plus proche du taxi (x, z), sinon le premier à bord (index pickups.length), sinon -1
+  defaultMapPick(pickups, aboard, x, z) {
+    if (!pickups.length) return aboard ? 0 : -1;
+    const d = ([px, pz]) => Math.hypot(px - x, pz - z);
+    return pickups.reduce((best, p, i) => d(p) < d(pickups[best]) ? i : best, 0);
+  },
+
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
   navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },
 

@@ -67,7 +67,7 @@ Wear on a **Part** caused by hitting buildings or cars. Too much ends the **Run*
 _Avoid_: Health, HP
 
 **Part**:
-A section of the taxi that takes **Damage** separately and degrades driving in its own way.
+A section of the taxi that takes **Damage** separately: Engine, Steering and Brakes each degrade driving in their own way; Body is visual only (dents and smoke).
 _Avoid_: Component, module
 
 **Vehicle**:

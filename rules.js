@@ -4,14 +4,14 @@ var Rules = {
   // #31 : tout le jeu va GAME_SPEED fois plus vite, mêmes proportions. Vitesses × GAME_SPEED, accélérations × GAME_SPEED²
   // (même distance de freinage en mètres, temps pour atteindre la vitesse max ÷ GAME_SPEED comme tout le reste)
   GAME_SPEED: 1.25,
-  // Fare d'une course : 10 $ + 0,08 $ par mètre de rue + 1 $ par virage, × facteur d'argent du Tier
+  // Fare d'un Ride : 10 $ + 0,08 $ par mètre de rue + 1 $ par virage, × facteur d'argent du Tier
   fare(distance, turns, tierFactor = 1) { return Math.round((10 + distance * 0.08 + turns) * tierFactor); },
   // Tip : jusqu'à 50 % du Fare, proportionnel au remplissage de la barre à la dépose ; comfort > 1 : la barre se vide moins vite
   tip(fare, timeLeft, timeAllot, comfort = 1) {
     const full = Math.max(0, 1 - (1 - timeLeft / timeAllot) / comfort);
     return Math.round(fare * 0.5 * full);
   },
-  // temps alloué à une course (s) : distance par les rues / (10,5 m/s × GAME_SPEED) + 2 s par virage (÷ GAME_SPEED aussi), × Tier, × resserrement du Run
+  // temps alloué à un Ride (s) : distance par les rues / (10,5 m/s × GAME_SPEED) + 2 s par virage (÷ GAME_SPEED aussi), × Tier, × resserrement du Run
   rideTime(distance, turns, tierFactor = 1, tightening = 1) { return (distance / (10.5 * Rules.GAME_SPEED) + turns * 2 / Rules.GAME_SPEED) * tierFactor * tightening; },
   // secondes ajoutées au Ride time (avant Tier et resserrement) selon l'écart entre le cap du taxi à la montée et la
   // direction du premier tronçon : demi-tour (> 135°) +6 s, de travers (45° à 135°) +3 s, dans le bon sens 0 ; ÷ GAME_SPEED
@@ -20,7 +20,7 @@ var Rules = {
     const d = Math.abs(Math.atan2(Math.sin(taxiHeading - legHeading), Math.cos(taxiHeading - legHeading)));
     return (d > Math.PI * 3 / 4 ? 6 : d >= Math.PI / 4 ? 3 : 0) / Rules.GAME_SPEED;
   },
-  // resserrement du chrono au fil du Run : 1 pendant les 5 premières courses, puis −1 % par course terminée, plancher 0,7
+  // resserrement du chrono au fil du Run : 1 pendant les 5 premiers Rides, puis −1 % par Ride terminé, plancher 0,7
   runTightening(rides) { return Math.max(0.7, 1 - Math.max(0, rides - 5) / 100); },
   // nœuds du plus court chemin, de la source à `end`, depuis le tableau `prev` de Dijkstra (-1 = source)
   routeNodes(prev, end) {
@@ -102,7 +102,7 @@ var Rules = {
   // couleur d'une Part sur le HUD
   damageColor(pct) { return pct < 40 ? 'green' : pct < 75 ? 'yellow' : 'red'; },
 
-  // #27 : effet de chaque Part sur la conduite à 100 % de Damage (proportionnel en dessous). Body : visuel seulement.
+  // #27 : effet de chaque Part sur la conduite à 100 % de Damage (proportionnel en dessous). Body : aucun effet sur la conduite, visuel seulement (bosses et fumée), cf. Part dans GLOSSARY.
   // speed/accel (Engine), brake/reverse (Brakes) : perte relative ; pull : braquage permanent vers la droite (fraction du volant)
   // En rouge (≥ 75 %) s'ajoutent : coupures moteur (cutPerSec par seconde, cutTime s), braquage parasite ±wobble à vitesse,
   // ±brakePull au freinage
@@ -244,7 +244,7 @@ var Rules = {
 
   tickRideTime(timeLeft, dt, aboard) { return aboard ? Math.max(0, timeLeft - dt) : timeLeft; },
 
-  // Tier d'une course : × temps alloué (Rules.rideTime) et × Fare (Rules.fare)
+  // Tier d'un Ride : × temps alloué (Rules.rideTime) et × Fare (Rules.fare)
   TIERS: {
     green: { time: 1.25, fare: 1 },
     yellow: { time: 1.0, fare: 1.5 },

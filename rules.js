@@ -205,22 +205,34 @@ var Rules = {
     comfort: { name: 'Confort', levels: [{ name: 'Climatisation', cost: 200 }, { name: 'Sièges', cost: 500 }] },
     dispatch: { name: 'Radio', levels: [{ name: 'Niveau 1', cost: 250 }, { name: 'Niveau 2', cost: 600 }] },
     mechanic: { name: 'Remise mécanicien', levels: [{ name: '−20 %', cost: 150 }, { name: '−40 %', cost: 400 }] },
-    horn: { name: 'Klaxon', levels: [{ name: 'Klaxon', cost: 250 }] },
+    horn: { name: 'Klaxon fou', levels: [{ name: 'Klaxon fou', cost: 250 }] },
     // requires : id d'un autre Upgrade dont il faut au moins le niveau 1 (Rules.buyUpgrade)
     traffic: { name: 'Trafic', requires: 'nav', levels: [{ name: 'Voitures sur la minimap', cost: 200 }] },
     sand: { name: 'Raccourcis sable', requires: 'nav', levels: [{ name: 'GPS hors route', cost: 350 }] },
   },
 
-  // Klaxon (#14) : utilisable une fois acheté (level > 0) et rechargé
-  HORN_COOLDOWN: 15,
-  hornReady(level, cooldown) { return level > 0 && cooldown <= 0; },
+  // Horn (#29) : gratuit dès le départ, renforcé par l'Upgrade Klaxon fou (id 'horn' : les sauvegardes qui avaient
+  // l'ancien Klaxon l'ont). cooldown s ; portée en m (cars, peds) ; rate : vitesse de rangement des voitures
+  // (Rules.yieldSide, 90 % en ln 10 / rate s : ~1,5 s, ~0,4 s) ; fou : les voitures s'écartent de la trajectoire du taxi
+  horn(level) {
+    return level > 0
+      ? { cooldown: 4, cars: 40, peds: 35, rate: Math.LN10 / 0.4, fou: true }
+      : { cooldown: 15, cars: 25, peds: 20, rate: Math.LN10 / 1.5, fou: false };
+  },
   // (dx, dz) = position relative au taxi de cap heading : devant (cône de ±60°) et à moins de range m
   hornAhead(dx, dz, heading, range) {
     const d = Math.hypot(dx, dz);
     return d <= range && dx * Math.sin(heading) + dz * Math.cos(heading) >= d * 0.5;
   },
-  // voiture klaxonnée : rangement latéral side 0 (milieu de voie) -> 1 (contre le trottoir), ~0,3 s à 90 %
-  yieldSide(side, yielding, dt) { return side + ((yielding ? 1 : 0) - side) * (1 - Math.exp(-8 * dt)); },
+  // voiture klaxonnée : rangement latéral side -> target (0 milieu de voie, 1 rangée à droite, -1 rangée à gauche)
+  yieldSide(side, target, dt, rate) { return side + (target - side) * (1 - Math.exp(-rate * dt)); },
+  // décalage (m) du centre d'une voiture depuis l'axe d'une route large de w, à droite de son sens de marche.
+  // side 0 : milieu de la voie de droite (w/4) ; ±1 : rangée au bord droit / gauche, au moins à moitié sur le trottoir
+  // (centre au-delà de w/2) et assez loin pour qu'un taxi (demi-largeur taxiHW) au milieu de la voie passe à 0,3 m
+  laneOffset(w, side, carHW, taxiHW) {
+    const edge = Math.max(w / 2, w / 4 + taxiHW + carHW + 0.3);
+    return w / 4 + Math.abs(side) * (Math.sign(side) * edge - w / 4);
+  },
 
   // multiplicateurs des Upgrades achetés (save.upgrades), 1 = sans effet. speed : vitesse max ; grip : braquage
   // et vitesse sur piste / hors route ; damage : Damage par choc ; comfort : Rules.tip ; repair : $ par % ;

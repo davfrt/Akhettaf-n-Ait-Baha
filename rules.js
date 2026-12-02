@@ -302,17 +302,17 @@ var Rules = {
   // Vehicles (#23) : vendus au Garage, gardés pour toujours (save.vehicles), save.vehicle = celui qu'on conduit.
   // price $ ; stars : Stars à avoir (pas dépensées) ; speed : × vitesse max ; seats : places max (l'Upgrade Places y monte) ;
   // damage : × Damage par choc ; twist : texte du Garage. Particularités : tilt (penche dans les virages serrés),
-  // noEngine (pas de Part Engine), offroad (pleine vitesse dans le sable), balk (refuse parfois d'avancer, Rules.balk),
+  // noEngine (pas de Part Engine), offroad (× sa vitesse sur route dans le sable : chameau 1, âne 0,75 ; Rules.topSpeed), balk (refuse parfois d'avancer, Rules.balk),
   // spit (crache sur les piétons au lieu de les renverser), jingle (klaxon = musique), siren (klaxon toujours Klaxon fou),
   // grip (× braquage), tip / fare (× Tip / Fare). Valeurs provisoires, réglées avec #25
   VEHICLES: {
     tuktuk: { name: 'Tuk-tuk', price: 0, speed: 0.8, seats: 2, damage: 1.2, tilt: true, twist: 'Penche dans les virages serrés' },
     taxi: { name: 'Petit taxi', price: 1500, speed: 1, seats: 3, damage: 1 },
     grandTaxi: { name: 'Grand taxi', price: 4000, speed: 0.95, seats: 4, damage: 0.8, twist: 'Vieille berline' },
-    donkey: { name: 'Charrette à âne', price: 300, speed: 0.5, seats: 2, damage: 0.5, noEngine: true, offroad: true, balk: true,
+    donkey: { name: 'Charrette à âne', price: 300, speed: 0.5, seats: 2, damage: 0.5, noEngine: true, offroad: 0.75, balk: true,
       twist: 'Pas de moteur, passe dans le sable, refuse parfois d\'avancer' },
     moped: { name: 'Mobylette à side-car', price: 800, speed: 1.15, seats: 1, damage: 1.8 },
-    camel: { name: 'Chameau', price: 2000, speed: 0.7, seats: 2, damage: 0.6, offroad: true, spit: true,
+    camel: { name: 'Chameau', price: 2000, speed: 0.7, seats: 2, damage: 0.6, offroad: 1, spit: true,
       twist: 'Pleine vitesse dans le sable, crache sur les piétons' },
     minibus: { name: 'Vieux minibus', price: 5000, speed: 0.75, seats: 6, damage: 0.7, twist: 'Large : frotte dans les ruelles' },
     iceCream: { name: 'Camion de glaces', price: 3000, speed: 0.85, seats: 2, damage: 1, jingle: true, tip: 1.3, twist: 'Musique, Tip +30 %' },
@@ -335,13 +335,20 @@ var Rules = {
     const v = Rules.VEHICLES[id] || Rules.VEHICLES.tuktuk, fx = Rules.upgradeEffects(upgrades);
     return { ...fx, speed: fx.speed * v.speed, grip: fx.grip * (v.grip || 1), damage: fx.damage * v.damage,
       seats: Math.min(fx.seats, v.seats), tip: v.tip || 1, fare: v.fare || 1,
-      tilt: !!v.tilt, noEngine: !!v.noEngine, offroad: !!v.offroad, balk: !!v.balk, spit: !!v.spit, jingle: !!v.jingle, siren: !!v.siren };
+      tilt: !!v.tilt, noEngine: !!v.noEngine, offroad: v.offroad || 0, balk: !!v.balk, spit: !!v.spit, jingle: !!v.jingle, siren: !!v.siren };
   },
   // argent d'une dépose -> { fare, tip } : Fare (Rules.fare) avec le Carpool (others Clients encore à bord) × fare du Vehicle ;
   // Tip de la barre (Rules.tip, confort) + nearTip (Near miss du Ride), le tout × tip du Vehicle. fx : vehicleEffects
   dropPay(baseFare, others, timeLeft, timeAllot, fx, nearTip = 0) {
     const fare = Math.round(Rules.carpoolFare(baseFare, others) * fx.fare);
     return { fare, tip: Math.round((Rules.tip(fare, timeLeft, timeAllot, fx.comfort) + nearTip) * fx.tip) };
+  },
+  // vitesse max (m/s, avant Damage) : roadV = vitesse max sur route (CFG.MAX_SPEED × fx.speed) ; surface : facteur du
+  // revêtement (SURFACE_FEEL.speed), ou null hors route : sandV (CFG.OFFROAD_SPEED) × Pneus ; rough : piste (× Pneus).
+  // Vehicle offroad : revêtement ignoré sur route, hors route × fx.offroad (chameau pleine vitesse, âne 0,75). fx : vehicleEffects
+  topSpeed(roadV, sandV, surface, rough, fx) {
+    if (surface == null) return fx.offroad ? roadV * fx.offroad : sandV * fx.grip;
+    return fx.offroad ? roadV : roadV * surface * (rough ? fx.grip : 1);
   },
   // charrette à âne : durée (s) d'un refus d'avancer qui commence pendant ce pas de dt s (r ∈ [0, 1) au hasard), ~1 fois par 25 s
   balk(r, dt) { return r < dt / 25 ? 2 : 0; },

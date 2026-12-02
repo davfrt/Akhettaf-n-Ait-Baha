@@ -1298,8 +1298,7 @@ function updateTaxi(dt) {
   const dmg = game.damage, boost = upgradeFx, hurt = Rules.damageDrive(dmg);   // #27 : effet de chaque Part abîmée
   // Upgrades : Moteur = vitesse max sur route ; Pneus = moins ralenti sur piste et hors route
   const rough = !taxi.onRoad || nr.seg.road._cls === R_TRACK;
-  // âne, chameau (#23) : pleine vitesse dans le sable et sur les pistes
-  const vmax = (boost.offroad ? CFG.MAX_SPEED * boost.speed : (taxi.onRoad ? CFG.MAX_SPEED * boost.speed * feel.speed : CFG.OFFROAD_SPEED) * (rough ? boost.grip : 1)) * hurt.speed;
+  const vmax = Rules.topSpeed(CFG.MAX_SPEED * boost.speed, CFG.OFFROAD_SPEED, taxi.onRoad ? feel.speed : null, rough, boost) * hurt.speed;
   // Engine en rouge : coupures de puissance aléatoires
   taxi.cut = taxi.cut > 0 ? taxi.cut - dt : Rules.powerCut(dmg.engine, Math.random(), dt);
   // charrette à âne (#23) : l'âne refuse parfois d'avancer 2 s et s'arrête
@@ -1884,7 +1883,7 @@ const minimap = {
     const [tx, tz] = route[route.length - 1], along = [0];
     for (let i = 1; i < route.length; i++) along.push(along[i - 1] + Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]));
     const cuts = Rules.sandCuts(along, route.map(([x, z]) => Math.hypot(tx - x, tz - z)),
-      CFG.MAX_SPEED * upgradeFx.speed, upgradeFx.offroad ? CFG.MAX_SPEED * upgradeFx.speed : CFG.OFFROAD_SPEED * upgradeFx.grip);
+      CFG.MAX_SPEED * upgradeFx.speed, Rules.topSpeed(CFG.MAX_SPEED * upgradeFx.speed, CFG.OFFROAD_SPEED, null, true, upgradeFx));
     // le rectangle du taxi tous les 2 m le long du tronçon ne touche ni bâtiment ni eau (même test que la conduite)
     const clear = ([ax, az]) => {
       const d = Math.hypot(tx - ax, tz - az), h = Math.atan2(tx - ax, tz - az);

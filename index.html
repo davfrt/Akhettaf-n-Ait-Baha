@@ -49,7 +49,9 @@
   #bigMap { flex:1 1 300px; min-width:0; height:min(70vh, 640px); border-radius:10px; background:#1e2226; }
   #mapSide { flex:1 1 220px; display:flex; flex-direction:column; gap:10px; }
   #mapList { list-style:none; display:flex; flex-direction:column; gap:8px; font-size:14px; line-height:1.4; max-height:55vh; overflow:auto; }
-  #mapList li { background:#262a3d; border-radius:8px; padding:8px 10px; }
+  #mapList li { background:#262a3d; border-radius:8px; padding:8px 10px; cursor:pointer; }
+  #mapList li.sel { background:#3a4060; outline:2px solid #fff; }
+  #bigMap { cursor:pointer; }
   #mapList b { display:inline-block; min-width:22px; height:22px; border-radius:11px; text-align:center; color:var(--ink); margin-right:6px; }
   #attrib { position:fixed; left:8px; bottom:4px; font-size:11px; color:#fff; opacity:.85; pointer-events:none; text-shadow:0 1px 2px rgba(0,0,0,.8); }
 
@@ -1826,6 +1828,12 @@ const minimap = {
    ============================================================ */
 const bigMap = {
   cv: $('bigMap'),
+  sel: null,   // Client sélectionné (#30) : seul son trajet est tracé ; remis à null à l'ouverture (choix par défaut)
+  hits: [],    // [x, y, index dans la liste] des numéros dessinés, pour le clic
+  pick(i) {
+    const r = [...game.waiting.filter(r => r === groupOf(r)[0]), ...game.aboard][i];
+    if (r) { this.sel = r; this.draw(); }
+  },
   draw() {
     const cv = this.cv, dpr = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -1845,11 +1853,18 @@ const bigMap = {
     g.restore();
     g.lineCap = g.lineJoin = 'round';
     const heads = game.waiting.filter(r => r === groupOf(r)[0]);   // un numéro par Client seul ou par Group
-    rides.forEach(r => {
-      const aboard = game.aboard.includes(r), color = aboard ? '#ffcc1f' : r.color, i = heads.indexOf(r);
+    const entries = [...heads, ...game.aboard], colorOf = r => game.aboard.includes(r) ? '#ffcc1f' : r.color;
+    if (!entries.includes(this.sel))
+      this.sel = entries[Rules.defaultMapPick(heads.map(r => [r.a.zone.x, r.a.zone.z]), game.aboard.length, taxi.pos.x, taxi.pos.z)] || null;
+    // seul le trajet du Client sélectionné (ceux de tout son Group) ; pickups et destinations restent tous affichés
+    for (const r of !this.sel ? [] : game.aboard.includes(this.sel) ? [this.sel] : groupOf(this.sel)) {
       g.beginPath(); r.route.forEach(([x, z], j) => { const [sx, sy] = P(x, z); j ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
       g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 6; g.stroke();
-      g.strokeStyle = color; g.lineWidth = 3; g.stroke();
+      g.strokeStyle = colorOf(r); g.lineWidth = 3; g.stroke();
+    }
+    this.hits = [];
+    rides.forEach(r => {
+      const aboard = game.aboard.includes(r), color = colorOf(r), i = heads.indexOf(r);
       minimap.drawBlip(g, ...P(r.b.zone.x, r.b.zone.z), 7, color, 'dropoff');
       if (aboard || i < 0) return;   // à bord : seule la destination compte ; un Group : une seule icône, toutes ses destinations
       const [ax, ay] = P(r.a.zone.x, r.a.zone.z);
@@ -1857,6 +1872,7 @@ const bigMap = {
       g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
       g.fillStyle = '#1b1d24'; g.font = '800 13px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(i + 1, ax, ay + 1);
+      this.hits.push([ax, ay, i]);
       if (r.group) minimap.drawBadge(g, ax + 10, ay - 10, r.group.length, color, !groupFits(r));
     });
     for (const p of places) drawPlace(g, ...P(p.spot.zone.x, p.spot.zone.z), p.kind);
@@ -1870,11 +1886,12 @@ const bigMap = {
     // un Group : une ligne par Client, temps jusqu'à son arrêt dans l'ordre de dépose le plus court
     const line = r => `${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}<br>`
       + `${Math.round(r.path)} m par les rues · ${Math.round(r.time)} s · ${Rules.fare(r.path, r.turns, Rules.TIERS[r.tier].fare)} $`;
+    const sel = r => r === this.sel ? ' class="sel"' : '';
     $('mapList').innerHTML = heads.map((r, i) =>
-      `<li><b style="background:${r.color}">${i + 1}</b>`
+      `<li${sel(r)}><b style="background:${r.color}">${i + 1}</b>`
       + (r.group ? `Groupe de ${r.group.length}${groupFits(r) ? '' : ' · taxi plein'}<br>` : '')
       + `${groupOf(r).map(line).join('<br>')} · Tier <b style="background:${r.color}"></b></li>`).join('')
-      + game.aboard.map(r => `<li><b style="background:#ffcc1f">✓</b>À bord : ${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}</li>`).join('');
+      + game.aboard.map((r, j) => `<li${sel(r)}><b style="background:#ffcc1f">${heads.length + j + 1}</b>✓ À bord : ${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}</li>`).join('');
   },
 };
 // Klaxon (#14) : les piétons devant (< 25 m) quittent la chaussée, les voitures devant (< 30 m) se rangent
@@ -1975,7 +1992,7 @@ function togglePause() {
 }
 // la grande carte est une pause comme une autre (Échap ou M la ferment)
 function toggleMap() {
-  if (game.state === 'play') { togglePause(); showScreen('mapScreen'); bigMap.draw(); }
+  if (game.state === 'play') { togglePause(); showScreen('mapScreen'); bigMap.sel = null; bigMap.draw(); }
   else if (game.state === 'paused' && $('mapScreen').classList.contains('show')) togglePause();
 }
 
@@ -2073,6 +2090,15 @@ $('replayBtn').onclick = startGame;
 $('resumeBtn').onclick = togglePause;
 $('mapClose').onclick = togglePause;
 $('minimap').onclick = toggleMap;
+// grande carte : choisir le Client dont le trajet est tracé (#30) par son numéro sur la carte, sa ligne ou les touches 1–9
+$('bigMap').onclick = e => {
+  const h = bigMap.hits.find(([x, y]) => Math.hypot(x - e.offsetX, y - e.offsetY) < 14);
+  if (h) bigMap.pick(h[2]);
+};
+$('mapList').onclick = e => { const li = e.target.closest('li'); if (li) bigMap.pick([...li.parentNode.children].indexOf(li)); };
+addEventListener('keydown', e => {
+  if (/^(Digit|Numpad)[1-9]$/.test(e.code) && $('mapScreen').classList.contains('show')) bigMap.pick(+e.code.slice(-1) - 1);
+});
 addEventListener('keydown', e => {
   if (e.repeat || (e.code !== 'Enter' && e.code !== 'Space')) return;
   const ready = game.state === 'title' || (game.state === 'over' && performance.now() - game.overAt > 700);

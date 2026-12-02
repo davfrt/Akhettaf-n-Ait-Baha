@@ -35,13 +35,19 @@ python -m http.server 8000
 - Environ une course sur deux mène à un **vrai lieu** d'Aït Baha : pharmacies, cafés, Hôtel Al Adarissa, Terminus, TOTAL…
 - Chaque course dure **60 s maximum** (chrono calculé sur la distance réelle par les rues) : arrive trop tard et la partie est perdue.
 - **Chaque choc contre un bâtiment ou une voiture abîme le taxi**, d'autant plus que tu roules vite : un choc à
-  l'avant touche le moteur (vitesse max), sur le côté la direction (braquage), à l'arrière les freins ; la carrosserie
-  prend tous les coups. Une pièce à 100 % et la partie est perdue.
+  l'avant touche le moteur (vitesse max), sur le côté la direction (le volant tire d'un côté), à l'arrière les freins ;
+  la carrosserie prend tous les coups (bosses et fumée, sans effet sur la conduite). Une pièce à 100 % et la partie est perdue.
+- **Les dégâts restent d'une partie à l'autre** (une pièce à 100 % repart à 90 %) : répare-les au garage.
 - **Tombe dans l'oued** et la partie est perdue : traverse par le pont.
 - Touche un piéton : **−5 $** (personne n'est blessé, il recule d'un pas).
-- Hors des routes, le taxi roule au ralenti ; en montée il ralentit, en descente il accélère.
+- Hors des routes, on roule au ralenti, sauf le chameau (pleine vitesse) et la charrette à âne (un peu ralentie) ;
+  en montée on ralentit, en descente on accélère.
 - Le revêtement compte : vitesse max 100 % sur la route principale, 90 % dans les rues, 75 % sur les pistes (et moins d'adhérence en virage).
 - Tarif : 10 $ + 0,08 $ par mètre ; pourboire de +50 % si tu arrives vite.
+- **Frôle** une voiture ou un piéton à vive allure sans le toucher, un client à bord : pourboire en plus.
+- **Klaxon** (Espace) : les voitures devant se rangent, les piétons regagnent le trottoir.
+- **Véhicules** : tu commences en tuk-tuk ; au garage, achète petit taxi, grand taxi, minibus, chameau, charrette
+  à âne… chacun a sa vitesse, ses places et ses défauts, et garde ses propres dégâts.
 
 ## Contrôles
 

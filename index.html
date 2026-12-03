@@ -2425,7 +2425,7 @@ const priceTag = (cost, stars = 0) => `<span class="${game.money + save.bank < c
 // texte de la bulle de chaque Upgrade ; lv(fx, n) : effet du niveau n, fx = Rules.upgradeEffects avec ce niveau
 const UPGRADE_HELP = {
   nav: { text: 'Montre le chemin vers les Clients et leurs destinations.',
-    lv: (fx, n) => Rules.navAids(n).arrow ? 'en plus, une flèche 3D au-dessus du taxi vers le prochain arrêt' : 'la route tracée sur la minimap' },
+    lv: (fx, n) => Rules.navAids(n).arrow ? 'en plus, une flèche 3D au-dessus du taxi vers le prochain arrêt ou le Client choisi sur la carte' : 'la route tracée sur la minimap' },
   seats: { text: 'Plusieurs Clients à bord (Carpool). Une dépose rapporte +50 % de Fare par autre Client encore à bord, et 1 ⭐ (3 si shiny) ; '
       + 'ceux qui restent regagnent 20 % de leur temps. Des Groups apparaissent dès 2 places. Jamais plus que les places du Vehicle.',
     lv: fx => `${fx.seats} Clients à bord à la fois` },

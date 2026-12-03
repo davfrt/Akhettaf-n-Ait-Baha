@@ -2444,7 +2444,8 @@ const UPGRADE_HELP = {
     lv: fx => `Clients ×${fr(fx.clients)}, shiny ${fr(Rules.tierOdds(fx.shiny).shiny * 100)} %` },
   mechanic: { text: 'Réparations moins chères au Garage (1 $ par % de Damage sans remise).', lv: fx => `${fr(fx.repair)} $ par %` },
   horn: { text: (h = Rules.horn(1), h0 = Rules.horn(0)) => `Le Klaxon (Espace) se recharge en ${h.cooldown} s au lieu de ${h0.cooldown} s, et porte plus loin : `
-      + `les voitures à moins de ${h.cars} m (au lieu de ${h0.cars}) et les piétons à moins de ${h.peds} m (au lieu de ${h0.peds}) s'écartent. L'ambulance l'a toujours.` },
+      + `pendant ${String(h.aura).replace('.', ',')} s, toutes les voitures à moins de ${h.cars} m et tous les piétons à moins de ${h.peds} m, tout autour du taxi, `
+      + `s'écartent de ta trajectoire (sans Upgrade : ${h0.cars} m / ${h0.peds} m, devant seulement). L'ambulance l'a toujours.` },
   traffic: { text: 'Les voitures apparaissent sur la minimap.' },
   sand: { text: 'Le tracé GPS sur la minimap coupe par le sable quand c\'est plus rapide que la route.' },
 };

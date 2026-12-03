@@ -1457,6 +1457,7 @@ scene.add(arrow);
 const game = {
   state: 'loading', // loading | title | play | paused | dying | over | garage | bank
   money: 0, rides: 0,   // money : l'argent en poche (0 au départ du Run)
+  hornAura: 0, horn: null,   // Klaxon fou (#33) : s d'aura restantes, Rules.horn du dernier coup
   earned: 0,            // Score : l'argent gagné pendant le Run, dépôts et achats non déduits
   waiting: [],   // Clients en attente sur la carte (2 à 8), chacun un Ride de planRide
   spawnIn: 0,    // s avant le prochain Client en attente (Rules.clientSpawnDelay)
@@ -2127,14 +2128,19 @@ const bigMap = {
       + game.aboard.map((r, j) => `<li${sel(r)}><b style="background:#ffcc1f">${heads.length + j + 1}</b>✓ À bord : ${r.client ? esc(r.client.name) : 'Client'} → ${dest(r)}</li>`).join('');
   },
 };
-// Horn (#29) : gratuit, Klaxon fou = Upgrade ; les piétons devant regagnent le trottoir, les voitures devant se rangent
+// Horn (#29) : gratuit, Klaxon fou = Upgrade ; les piétons devant regagnent le trottoir, les voitures devant se rangent.
+// Klaxon fou (#33) : une aura de h.aura s pendant laquelle peds.update / traffic.update écartent, à chaque image, tout
+// ce qui est autour du taxi de sa trajectoire prévue (peds.auraDodge, traffic.auraYield)
 function honk() {
   if (game.hornCD > 0) return;
   const h = Rules.horn(save.upgrades.horn, upgradeFx.siren);   // ambulance (#23) : toujours le Klaxon fou
   game.hornCD = h.cooldown;
-  const ahead = (x, z, r) => Rules.hornAhead(x - taxi.pos.x, z - taxi.pos.z, taxi.heading, r);
-  for (const p of peds.list) if (!p.role && ahead(p.x, p.z, h.peds)) peds.honked(p);
-  for (const c of traffic.cars) if (c.mesh.visible && ahead(c.x, c.z, h.cars)) { c.yieldT = 6; c.horn = h; }
+  if (h.fou) { game.horn = h; game.hornAura = h.aura; }
+  else {
+    const ahead = (x, z, r) => Rules.hornAhead(x - taxi.pos.x, z - taxi.pos.z, taxi.heading, r);
+    for (const p of peds.list) if (!p.role && ahead(p.x, p.z, h.peds)) peds.honked(p);
+    for (const c of traffic.cars) if (c.mesh.visible && ahead(c.x, c.z, h.cars)) { c.yieldT = 6; c.horn = h; }
+  }
   const kind = upgradeFx.jingle ? 'jingle' : upgradeFx.siren ? 'siren' : h.fou ? 'fou' : 'pouet';
   hornSound(kind);
   hornWave.userData.t = 0; hornWave.visible = true;
@@ -2188,7 +2194,7 @@ function startGame() {
   taxi.root.position.set(taxi.pos.x, city.heightAt(taxi.pos.x, taxi.pos.z), taxi.pos.z);
   taxi.root.rotation.set(0, taxi.heading, 0);
   game.money = 0;   // chaque Run part sans argent en poche (#28) ; la Bank ne sert qu'au Garage
-  game.earned = 0; game.rides = 0; game.shake = 0; game.hornCD = 0; game.nearTip = 0;
+  game.earned = 0; game.rides = 0; game.shake = 0; game.hornCD = 0; game.hornAura = 0; game.nearTip = 0;
   game.damage = save.damage[save.vehicle]; renderDamage();   // #25 : les Damage du Run précédent ne sont pas réparées
   clearEffects();
   stop.armed = false;   // si le départ est dans un Garage, il faut d'abord en sortir
@@ -2964,6 +2970,7 @@ const peds = {
       if (p.state === 'walk') { if ((p.pauseIn -= dt) <= 0) { p.state = 'idle'; p.idleT = 3 + p.rnd() * 3; } }
       else if ((p.idleT -= dt) <= 0) { p.state = 'walk'; p.pauseIn = 20 + p.rnd() * 40; }
 
+      if (game.hornAura > 0 && Rules.hornAround(dx, dz, game.horn.peds)) this.auraDodge(p, fx, fz, ts);
       // esquive : le taxi arrive (< 6 m, > 3 m/s, vers le piéton) -> pas de côté en 0,4 s, d'au moins 1,5 m
       // et assez pour sortir du gabarit du taxi (1,5 m ne suffit pas si le taxi arrive pile dans l'axe)
       let lf = dx * fx + dz * fz, lr = dx * rx + dz * rz;
@@ -3023,6 +3030,29 @@ const peds = {
 
       this.render(p, dt, d);
     }
+  },
+
+  // aura du Klaxon fou (#33), à chaque image : sur la chaussée ou sur la trajectoire prévue du taxi, il court (sans
+  // s'engager sur une traversée) vers le bord le plus proche sans recouper la trajectoire (Rules.crossingEscape) et,
+  // s'il est sur la trajectoire, fait un pas de côté pour en sortir ; depuis le trottoir, jamais vers la chaussée
+  auraDodge(p, fx, fz, ts) {
+    const e = this.graph.edges[p.e], P = (x, z) => Rules.pathDist(x - taxi.pos.x, z - taxi.pos.z, fx, fz, ts);
+    const road = (x, z) => { const nr = city.nearestRoad(x, z, 5); return !!nr && nr.edgeDist < 0; };   // sur la chaussée
+    const here = P(p.x, p.z), need = taxi.halfW + PED.R + 0.6, onRoad = e.crossing || road(p.x, p.z);
+    if (!onRoad && here.d >= need) return;
+    p.honked = Math.max(p.honked, 0.5);
+    if (e.crossing) {
+      const n = e.x.length - 1;
+      p.dir = Rules.crossingEscape(p.u, e.len, here.lat, P(e.x[0], e.z[0]).lat, P(e.x[n], e.z[n]).lat);
+    }
+    if (here.d >= need) return;
+    const spot = s => {   // point latéral à need + 0,3 m de la trajectoire, du côté s ((fz, -fx) pour +1)
+      const m = s * (need + 0.3) - here.lat, x = p.x + fz * m, z = p.z - fx * m;
+      return { x, z, gap: city.nearCollider(x, z, 0.4) || (!onRoad && road(x, z)) ? -Infinity : P(x, z).d };
+    };
+    const a = spot(-1), b = spot(1), s = Rules.dodgeSide(a.gap, b.gap, p.dodge > 0 ? p.auraSide : 0), to = s > 0 ? b : a;
+    if (to.gap === -Infinity) return;
+    p.auraSide = s; p.tox = to.x - p.bx; p.toz = to.z - p.bz; p.dodge = Math.max(p.dodge, 0.5);
   },
 
   // klaxonné : presse le pas 4 s sans traverser ; s'il n'a pas fait la moitié d'une traversée, il rebrousse chemin
@@ -3136,7 +3166,7 @@ const traffic = {
       mesh.rotation.order = 'YXZ'; mesh.visible = false;
       scene.add(mesh);
       this.cars.push({ i, mesh, halfW, halfL, rnd, route: [], roads: [], cum: [], s: 0, x: 0, z: 0, heading: 0, v: 0, pitch: 0,
-        blocked: 0, stun: 0, hitCD: 0, yieldT: 0, side: 0, horn: Rules.horn(0) });
+        blocked: 0, stun: 0, hitCD: 0, yieldT: 0, side: 0, horn: Rules.horn(0), aim: 1, halt: false });
     }
     console.info(`[trafic] ${this.cars.length} voitures, ${(this.total / 1000).toFixed(1)} km de rues ouvertes`);
   },
@@ -3211,6 +3241,20 @@ const traffic = {
     c.x = x; c.z = z; c.heading = h;       // garde position et cap : la voiture pivote vers l'autre voie
   },
 
+  // aura du Klaxon fou (#33) : se range du côté (bord de la rue, à moitié sur le trottoir) le plus loin de la trajectoire
+  // prévue du taxi, et s'arrête net si elle ne peut pas en sortir à temps (Rules.carMustStop). Rangée 1,5 s après l'aura
+  auraYield(c, tfx, tfz) {
+    const gap = (x, z) => Rules.pathDist(x - taxi.pos.x, z - taxi.pos.z, tfx, tfz, taxi.speed);
+    const need = taxi.halfW + Rules.extents(c.halfW, c.halfL, c.heading - taxi.heading)[0] + 0.5;
+    const s0 = c.side, at = s => { c.side = s; const p = this.laneAt(c, c.s, _lane); c.side = s0; return gap(p.x, p.z).d; };
+    const gN = at(-1), gP = at(1), fou = c.yieldT > 0 && c.horn.fou;
+    c.aim = Rules.dodgeSide(gN, gP, fou ? c.aim : 0);
+    const reach = c.halfL + c.v, here = gap(c.x, c.z);   // l'avant de la voiture dans 1 s : voitures qui coupent la trajectoire
+    const now = Math.min(here.d, gap(c.x + Math.sin(c.heading) * reach, c.z + Math.cos(c.heading) * reach).d);
+    c.halt = Rules.carMustStop(now, c.aim > 0 ? gP : gN, need, here.t);
+    c.yieldT = Math.max(c.yieldT, 1.5); c.horn = game.horn;
+  },
+
   update(dt) {
     if (!this.cars.length) return;
     const G = city.graph, tfx = Math.sin(taxi.heading), tfz = Math.cos(taxi.heading);
@@ -3245,15 +3289,15 @@ const traffic = {
       for (const o of this.cars) if (o !== c && o.mesh.visible) check(o.x, o.z, o.halfW, o.halfL, o.heading);
       for (const p of peds.list) if (p.holder.visible) check(p.x, p.z, PED.R, PED.R, 0);
       // klaxonnée (#29) : s'arrête rangée à moitié sur le trottoir (Rules.laneOffset), même bloquée ou sonnée, jusqu'à ce
-      // que le taxi l'ait dépassée (6 s au plus) ; Klaxon fou : 6 s à s'écarter de la trajectoire du taxi, vers le bord
-      // opposé si le taxi passe côté trottoir (point de sa trajectoire le plus proche à plus de 0,5 m à droite)
+      // que le taxi l'ait dépassée (6 s au plus) ; Klaxon fou (#33) : pendant l'aura, côté et arrêt réévalués à chaque image
+      if (game.hornAura > 0 && Rules.hornAround(c.x - taxi.pos.x, c.z - taxi.pos.z, game.horn.cars)) this.auraYield(c, tfx, tfz);
       let target = 0;
       if (c.yieldT > 0) {
         const along = (c.x - taxi.pos.x) * tfx + (c.z - taxi.pos.z) * tfz;
         c.yieldT = !c.horn.fou && along < -(c.halfL + taxi.halfL) ? 0 : c.yieldT - dt;
-        target = 1;
-        if (c.horn.fou && (taxi.pos.x + tfx * along - c.x) * -fz + (taxi.pos.z + tfz * along - c.z) * fx > 0.5) target = -1;
-        vt = Math.min(vt, Math.abs(target - c.side) > 0.1 ? 3 * GS : 0);   // roule au pas pour se ranger (pas en crabe), puis s'arrête
+        target = c.horn.fou ? c.aim : 1;
+        // roule au pas pour se ranger (pas en crabe), puis s'arrête ; Klaxon fou trop près : s'arrête net en se rangeant
+        vt = Math.min(vt, c.horn.fou && c.halt ? 0 : Math.abs(target - c.side) > 0.1 ? 3 * GS : 0);
       }
       c.side = Rules.yieldSide(c.side, target, dt, c.horn.rate);
       if (c.stun > 0) { c.stun -= dt; vt = 0; }
@@ -3358,6 +3402,7 @@ function loop(now) {
     if (game.state === 'play') updateRide(dt);
     if (game.state === 'play') updatePlaces(dt);
     game.hornCD = Math.max(0, game.hornCD - dt);
+    game.hornAura = Math.max(0, game.hornAura - dt);
     tickHornWave(dt);
     if (game.state === 'play') peds.update(dt);
     if (game.state === 'play') traffic.update(dt);

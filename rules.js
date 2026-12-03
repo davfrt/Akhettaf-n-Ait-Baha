@@ -360,13 +360,37 @@ var Rules = {
   // siren : l'ambulance (#23) a toujours le Klaxon fou
   horn(level, siren = false) {
     return level > 0 || siren
-      ? { cooldown: 4, cars: 40, peds: 35, rate: Math.LN10 / 0.4, fou: true }
-      : { cooldown: 15, cars: 25, peds: 20, rate: Math.LN10 / 1.5, fou: false };
+      ? { cooldown: 5, aura: 2.5, cars: 40, peds: 35, rate: Math.LN10 / 0.4, fou: true }
+      : { cooldown: 15, aura: 0, cars: 25, peds: 20, rate: Math.LN10 / 1.5, fou: false };
   },
   // (dx, dz) = position relative au taxi de cap heading : devant (cône de ±60°) et à moins de range m
   hornAhead(dx, dz, heading, range) {
     const d = Math.hypot(dx, dz);
     return d <= range && dx * Math.sin(heading) + dz * Math.cos(heading) >= d * 0.5;
+  },
+  // aura du Klaxon fou (#33) : tout autour du taxi, à moins de range m
+  hornAround(dx, dz, range) { return Math.hypot(dx, dz) <= range; },
+  // (dx, dz) relatif au taxi de cap (fx, fz) roulant à speed m/s (< 0 en marche arrière) : distance d au segment de sa
+  // trajectoire des T prochaines secondes, instant t (s) où il passe au plus près, lat : décalage latéral signé (> 0 côté (fz, -fx))
+  pathDist(dx, dz, fx, fz, speed, T = 1.5) {
+    const along = dx * fx + dz * fz, lat = dx * fz - dz * fx, len = speed * T;
+    const a = len >= 0 ? Math.min(Math.max(along, 0), len) : Math.max(Math.min(along, 0), len);
+    return { d: Math.hypot(along - a, lat), t: speed ? a / speed : 0, lat };
+  },
+  // côté où s'écarter (-1 / +1) d'après la distance à la trajectoire du point d'arrivée de chaque côté (-Infinity :
+  // impossible) ; garde le côté current (-1, 0 aucun, +1) sauf si l'autre est nettement meilleur (pas de va-et-vient)
+  dodgeSide(gapNeg, gapPos, current = 0) {
+    if (current && (current > 0 ? gapPos : gapNeg) > -Infinity && (current > 0 ? gapPos - gapNeg : gapNeg - gapPos) > -0.5) return current;
+    return gapPos >= gapNeg ? 1 : -1;
+  },
+  // voiture dans l'aura : freine jusqu'à l'arrêt si elle est sur la trajectoire (gapNow < need) et que, rangée, elle y
+  // resterait (gapTarget < need) ou que le taxi arrive (eta s) avant qu'elle ait fini de se ranger (~0,6 s)
+  carMustStop(gapNow, gapTarget, need, eta) { return gapNow < need && (gapTarget < need || eta < 0.6); },
+  // piéton sur une traversée en u (0..len), lat* : décalages signés par rapport à la trajectoire du taxi (piéton, bout 0,
+  // bout len). Court vers le bout le plus proche (-1 bout 0, +1 bout len), sauf s'il faut pour cela recouper la trajectoire
+  crossingEscape(u, len, latP, lat0, lat1) {
+    if (Math.sign(lat0) !== Math.sign(lat1) && latP) return Math.sign(latP) === Math.sign(lat1) ? 1 : -1;
+    return u < len / 2 ? -1 : 1;
   },
   // voiture klaxonnée : rangement latéral side -> target (0 milieu de voie, 1 rangée à droite, -1 rangée à gauche)
   yieldSide(side, target, dt, rate) { return side + (target - side) * (1 - Math.exp(-rate * dt)); },

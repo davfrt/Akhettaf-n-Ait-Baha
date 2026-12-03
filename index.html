@@ -112,14 +112,68 @@
   @media (max-width:500px) { #titleScreen .keys { display:none; } } /* téléphone : pas de clavier */
   @media (max-height:760px) { #titleScreen .card { padding:18px 24px; } #titleScreen .sub { margin:4px 0 12px; } }
   .error { color:var(--red); font-size:14px; margin-top:12px; display:none; }
-  /* Garage : réparations + Upgrades, payés avec l'argent en poche pendant un Run */
-  .shop { text-align:left; margin:0 0 16px; }
-  .shop h3 { font-size:16px; margin:12px 0 6px; color:var(--yellow); }
-  .shop .row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px;
-    background:#262a3d; border-radius:10px; padding:8px 12px; margin-bottom:6px; font-size:14px; }
-  .shop .row button { padding:8px 14px; font-size:14px; border-radius:9px; }
-  .shop .row button:disabled { cursor:not-allowed; }
-  .shop .green { color:var(--green); } .shop .yellow { color:var(--yellow); } .shop .red { color:var(--red); }
+  /* Garage (#34) : tout tient à l'écran dès 1280×720 ; bandeau de réparations, puis panneaux Véhicules | Améliorations */
+  #garageScreen { padding:8px; }
+  #garageScreen .card { max-width:1280px; padding:14px 20px 16px; text-align:left; display:flex; flex-direction:column; gap:10px; }
+  .ghead { display:flex; align-items:center; gap:10px 18px; flex-wrap:wrap; }
+  .ghead h2 { margin:0; font-size:26px; }
+  .purse { display:flex; gap:8px; flex-wrap:wrap; margin-right:auto; font-size:13px; }
+  .purse span { background:#262a3d; border-radius:8px; padding:5px 10px; opacity:.95; }
+  .purse b { color:var(--yellow); margin-left:4px; }
+  .ghead small { font-size:12px; opacity:.7; }
+  .ghead button { padding:9px 26px; font-size:17px; }
+  .shop { text-align:left; display:flex; flex-direction:column; gap:10px; min-height:0; }
+  .shop h3 { font-size:13px; text-transform:uppercase; letter-spacing:1px; color:var(--yellow); margin:0 0 8px; }
+  .shop button { padding:5px 10px; font-size:13px; border-radius:8px; white-space:nowrap; }
+  .shop button:hover { transform:scale(1.04); }
+  .shop button:disabled { background:#33384d; color:#c9cddb; opacity:1; cursor:not-allowed; transform:none; }
+  .shop button.alt { background:transparent; color:var(--yellow); box-shadow:inset 0 0 0 2px var(--yellow); }
+  .shop .green { color:var(--green); } .shop .yellow { color:var(--yellow); } .shop .red, .shop .short { color:var(--red); }
+  .repairs { display:flex; align-items:center; gap:8px; background:#262a3d; border-radius:10px; padding:6px 8px 6px 12px; flex-wrap:wrap; }
+  .repairs h3 { margin:0 6px 0 0; }
+  #repairList { display:flex; gap:6px; flex:1; flex-wrap:wrap; }
+  #repairList .row { flex:1 1 150px; display:flex; align-items:center; justify-content:space-between; gap:8px; background:#1d2030; border-radius:8px; padding:4px 4px 4px 10px; font-size:13px; }
+  .panes { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); gap:12px; min-height:0; }
+  .pane { background:#20243a; border-radius:12px; padding:10px; min-width:0; display:flex; flex-direction:column; }
+  #vehicleList { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+  .veh { position:relative; display:flex; flex-direction:column; gap:3px; background:#262a3d; border-radius:10px; padding:6px 8px 8px; border:2px solid transparent; outline:none; }
+  .veh:hover, .veh:focus-visible, .up:hover, .up:focus-visible { border-color:#4a5070; }
+  .veh img { width:100%; height:clamp(46px, 8.6vh, 104px); object-fit:contain; border-radius:7px;
+    background:radial-gradient(ellipse at 50% 85%, #3b4262 0, #2a2f47 55%, #232740 100%); }
+  .veh .nm { font-size:13px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .veh .st { font-size:11px; line-height:1.3; opacity:.8; min-height:2.6em; }
+  .veh button, .veh .badge { margin-top:auto; }
+  .veh.own { border-color:#3a4060; }
+  .veh.drive { border-color:var(--green); background:#22352f; }
+  .badge { font-size:12px; font-weight:800; text-align:center; border-radius:8px; padding:5px 8px; }
+  .drive .badge { background:var(--green); color:var(--ink); }
+  .veh .tag { position:absolute; top:10px; left:12px; font-size:10px; font-weight:800; background:rgba(15,18,28,.75); border-radius:6px; padding:1px 6px; }
+  .drive .tag { color:var(--green); }
+  .veh .tag.need { color:var(--yellow); } .veh .tag.short { color:var(--red); }
+  #garageShop { display:flex; flex-direction:column; gap:5px; flex:1; }
+  .up { flex:1; display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; gap:2px 10px; background:#262a3d;
+    border-radius:9px; padding:3px 6px 3px 12px; border:2px solid transparent; outline:none; min-height:36px; }
+  .up .nm { font-size:14px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .up .nm small { font-size:12px; font-weight:500; opacity:.75; margin-left:6px; }
+  .up.max .nm { opacity:.75; }
+  .pips { display:inline-flex; gap:3px; margin-left:8px; vertical-align:middle; }
+  .pips i { width:9px; height:9px; border-radius:50%; background:#3d4360; }
+  .pips i.on { background:var(--yellow); }
+  .up .badge { background:#33384d; color:var(--green); }
+  /* bulle d'aide des Upgrades et Vehicles (survol ou focus clavier), gardée dans l'écran par placeTip() */
+  #tip { position:fixed; z-index:50; display:none; width:300px; max-width:calc(100vw - 16px); background:#10121b; color:#fff;
+    border:1px solid #3a4060; border-top:3px solid var(--yellow); border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.45;
+    box-shadow:0 10px 30px rgba(0,0,0,.55); pointer-events:none; text-align:left; }
+  #tip.show { display:block; }
+  #tip b { color:var(--yellow); font-size:14px; }
+  #tip p { margin:4px 0 0; opacity:.92; }
+  #tip ul { list-style:none; margin:6px 0 0; }
+  #tip li { opacity:.75; padding-left:16px; position:relative; }
+  #tip li::before { content:'○'; position:absolute; left:0; }
+  #tip li.on { opacity:1; color:var(--green); } #tip li.on::before { content:'✓'; }
+  #tip .req { color:var(--yellow); }
+  #tip .short { color:var(--red); }
+  @media (max-width:900px) { .panes { grid-template-columns:1fr; } #vehicleList { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
 </style>
 <script type="importmap">
   { "imports": {
@@ -214,12 +268,22 @@
 <!-- Garage (jeu en pause) -->
 <div id="garageScreen" class="screen">
   <div class="card">
-    <h2>🔧 Garage</h2>
-    <p class="sub">Payé avec l'argent en poche d'abord, puis la Banque.<br>En poche : <b id="garageMoney">0 $</b> · À la Banque : <b id="garageBank">0 $</b></p>
-    <div class="shop"><h3>Véhicules</h3><div id="vehicleList"></div><h3>Réparations</h3><div id="repairList"></div><h3>Améliorations</h3><div id="garageShop"></div></div>
-    <button id="garageLeave">Repartir</button>
+    <div class="ghead">
+      <h2>🔧 Garage</h2>
+      <div class="purse"><span>En poche<b id="garageMoney">0 $</b></span><span>Banque<b id="garageBank">0 $</b></span><span>Stars<b id="garageStars">0 ⭐</b></span></div>
+      <small>Payé en poche d'abord, puis à la Banque</small>
+      <button id="garageLeave">Repartir</button>
+    </div>
+    <div class="shop">
+      <div class="repairs"><h3>Réparations</h3><div id="repairList"></div></div>
+      <div class="panes">
+        <section class="pane"><h3>Véhicules</h3><div id="vehicleList"></div></section>
+        <section class="pane"><h3>Améliorations</h3><div id="garageShop"></div></section>
+      </div>
+    </div>
   </div>
 </div>
+<div id="tip" role="tooltip"></div>
 
 <!-- Banque (jeu en pause) -->
 <div id="bankScreen" class="screen">
@@ -1744,15 +1808,19 @@ function loadSave() { try { return Rules.readSave(localStorage.getItem(SAVE_KEY)
 function storeSave(s) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch {} }
 let save = loadSave();
 let upgradeFx;   // Rules.vehicleEffects : Upgrades achetés × Vehicle conduit (#23), recalculés à chaque achat
-// #23 : modèle, encombrement, caméra et effets du Vehicle conduit (save.vehicle)
-function applyVehicle() {
-  upgradeFx = Rules.vehicleEffects(save.upgrades, save.vehicle);
-  taxi.root.remove(taxi.body);
-  if (taxi.body !== taxiGLB) taxi.body.traverse(o => {   // modèle en boîtes jeté : libère sa mémoire GPU (le GLB, lui, est réutilisé)
+// libère la mémoire GPU d'un modèle en boîtes qu'on jette
+function disposeModel(model) {
+  model.traverse(o => {
     if (!o.isMesh) return;
     o.geometry.dispose();
     for (const m of [].concat(o.material)) { m.map?.dispose(); m.dispose(); }
   });
+}
+// #23 : modèle, encombrement, caméra et effets du Vehicle conduit (save.vehicle)
+function applyVehicle() {
+  upgradeFx = Rules.vehicleEffects(save.upgrades, save.vehicle);
+  taxi.root.remove(taxi.body);
+  if (taxi.body !== taxiGLB) disposeModel(taxi.body);   // modèle en boîtes jeté (le GLB, lui, est réutilisé)
   taxi.body = save.vehicle === 'taxi' && taxiGLB || buildVehicle(save.vehicle);
   const size = new THREE.Box3().setFromObject(taxi.body).getSize(new THREE.Vector3());   // mesuré avant d'être tourné avec le taxi
   const [w, l] = taxi.body.userData.size || [size.x, size.z];
@@ -2352,37 +2420,146 @@ function leavePlace() {
   game.state = 'play';
   showScreen(null);
   if (document.activeElement) document.activeElement.blur();   // sinon Espace (klaxon) recliquerait un bouton
+  showTip(null);
 }
+// Garage (#34) : bandeau de réparations, panneau Véhicules (aperçus 3D) et panneau Upgrades, avec une bulle d'aide
+const fr = x => String(Math.round(x * 100) / 100).replace('.', ',');
+const pctOf = k => `${k > 1 ? '+' : '−'}${Math.round(Math.abs(k - 1) * 100)} %`;
+// prix : en rouge ce qui manque (argent en poche + Bank, Stars)
+const priceTag = (cost, stars = 0) => `<span class="${game.money + save.bank < cost ? 'short' : ''}">${cost} $</span>`
+  + (stars ? ` · <span class="${save.stars < stars ? 'short' : ''}">${stars} ⭐</span>` : '');
+// texte de la bulle de chaque Upgrade ; lv(fx, n) : effet du niveau n, fx = Rules.upgradeEffects avec ce niveau
+const UPGRADE_HELP = {
+  nav: { text: 'Montre le chemin vers les Clients et leurs destinations.',
+    lv: (fx, n) => Rules.navAids(n).arrow ? 'en plus, une flèche 3D au-dessus du taxi vers le prochain arrêt ou le Client choisi sur la carte' : 'la route tracée sur la minimap' },
+  seats: { text: 'Plusieurs Clients à bord (Carpool). Une dépose rapporte +50 % de Fare par autre Client encore à bord, et 1 ⭐ (3 si shiny) ; '
+      + 'ceux qui restent regagnent 20 % de leur temps. Des Groups apparaissent dès 2 places. Jamais plus que les places du Vehicle.',
+    lv: fx => `${fx.seats} Clients à bord à la fois` },
+  engine: { text: 'Vitesse maximale plus élevée.', lv: fx => `vitesse max ${pctOf(fx.speed)}` },
+  tires: { text: 'Braquage plus vif, et plus rapide sur les pistes et dans le sable.', lv: fx => `adhérence ${pctOf(fx.grip)}` },
+  body: { text: 'Chaque choc fait moins de Damage.', lv: fx => `Damage par choc ${pctOf(fx.damage)}` },
+  comfort: { text: 'Le Tip (jusqu\'à 50 % du Fare, selon le temps restant à la dépose) baisse moins vite quand tu traînes.',
+    lv: fx => `Tip qui baisse ${fr(fx.comfort)} fois moins vite` },
+  dispatch: { text: 'Plus de Clients en attente sur la carte, et plus de Clients shiny (1 % sans Radio).',
+    lv: fx => `Clients ×${fr(fx.clients)}, shiny ${fr(Rules.tierOdds(fx.shiny).shiny * 100)} %` },
+  mechanic: { text: 'Réparations moins chères au Garage (1 $ par % de Damage sans remise).', lv: fx => `${fr(fx.repair)} $ par %` },
+  horn: { text: (h = Rules.horn(1), h0 = Rules.horn(0)) => `Le Klaxon (Espace) se recharge en ${h.cooldown} s au lieu de ${h0.cooldown} s, et porte plus loin : `
+      + `les voitures à moins de ${h.cars} m (au lieu de ${h0.cars}) et les piétons à moins de ${h.peds} m (au lieu de ${h0.peds}) s'écartent. L'ambulance l'a toujours.` },
+  traffic: { text: 'Les voitures apparaissent sur la minimap.' },
+  sand: { text: 'Le tracé GPS sur la minimap coupe par le sable quand c\'est plus rapide que la route.' },
+};
+function upgradeTip(id) {
+  const u = Rules.UPGRADES[id], help = UPGRADE_HELP[id], have = save.upgrades[id] || 0, lv = u.levels[have];
+  const text = typeof help.text === 'function' ? help.text() : help.text;
+  const levels = u.levels.length > 1 && u.levels.map((l, i) => `<li class="${i < have ? 'on' : ''}">${l.name} : ${help.lv(Rules.upgradeEffects({ [id]: i + 1 }), i + 1)}`
+    + ` <small>(${l.cost} $${l.stars ? ` + ${l.stars} ⭐` : ''})</small></li>`).join('');
+  const need = [];
+  if (u.requires && !save.upgrades[u.requires]) need.push(`<span class="short">Nécessite ${Rules.UPGRADES[u.requires].levels[0].name}.</span>`);
+  if (lv && lv.stars) need.push(`<span class="${save.stars < lv.stars ? 'short' : 'req'}">Ce niveau coûte aussi ${lv.stars} ⭐ (tu en as ${save.stars}).</span>`);
+  if (lv && game.money + save.bank < lv.cost) need.push(`<span class="short">Il te manque ${lv.cost - game.money - save.bank} $.</span>`);
+  return `<b>${u.name}</b><p>${text}</p>${levels ? `<ul>${levels}</ul>` : ''}${need.map(s => `<p>${s}</p>`).join('')}`;
+}
+function vehicleTip(id) {
+  const v = Rules.VEHICLES[id], need = [];
+  if (!save.vehicles.includes(id)) {
+    if (v.stars) need.push(`<span class="${save.stars < v.stars ? 'short' : 'req'}">Il faut avoir ${v.stars} ⭐ (gardées, pas dépensées ; tu en as ${save.stars}).</span>`);
+    if (game.money + save.bank < v.price) need.push(`<span class="short">Il te manque ${v.price - game.money - save.bank} $.</span>`);
+  }
+  return `<b>${v.name}</b><p>${vehicleStats(v)}${v.twist ? `<br>${v.twist}` : ''}</p>${need.map(s => `<p>${s}</p>`).join('')}`
+    + `<p>Chaque Vehicle garde ses propres Damage.</p>`;
+}
+const vehicleStats = v => [v.speed !== 1 && `Vitesse ${pctOf(v.speed)}`, `${v.seats} place${v.seats > 1 ? 's' : ''}`, v.damage !== 1 && `Damage ×${fr(v.damage)}`].filter(Boolean).join(' · ');
+
+// aperçus des Vehicles : chaque modèle du jeu rendu une fois dans un petit canvas WebGL, gardé en dataURL (pas de fichier : file://)
+const previews = {};
+let previewRenderer = null;   // un seul contexte WebGL pour tous les aperçus manquants, libéré à la fin de renderGarage
+function vehiclePreview(id) {
+  const key = id === 'taxi' && taxiGLB ? 'taxiGLB' : id;   // le petit taxi en 3D si le GLB est chargé, sinon en boîtes
+  if (previews[key]) return previews[key];
+  const r = previewRenderer ||= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setSize(300, 150, false);
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight(0xffffff, 0xb59a74, 1.3));
+  const sunP = new THREE.DirectionalLight(0xfff1d6, 2.2); sunP.position.set(4, 8, 6); sc.add(sunP);
+  const cam = new THREE.PerspectiveCamera(30, 2, 0.1, 200);
+  const model = key === 'taxiGLB' ? taxiGLB.clone() : buildVehicle(id);
+  model.scale.set(1, 1, 1);   // le GLB conduit est cabossé par dentBody
+  model.rotation.y = -0.5;   // vue de trois quarts avant, surtout de profil
+  sc.add(model);
+  const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(1, 0.6, 1.2).normalize();
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(i => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
+  let d = box.getSize(new THREE.Vector3()).length() * 2;
+  for (let i = 0; i < 4; i++) {   // recule ou avance la caméra jusqu'à ce que la boîte du modèle remplisse ~95 % de l'image
+    cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld();
+    d *= Math.max(...corners.map(p => { const n = p.clone().project(cam); return Math.max(Math.abs(n.x), Math.abs(n.y)); })) / 0.95;
+  }
+  cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c);
+  r.render(sc, cam);
+  previews[key] = r.domElement.toDataURL();
+  if (key !== 'taxiGLB') disposeModel(model);   // le clone du GLB partage la géométrie du taxi conduit : on la garde
+  return previews[key];
+}
+
 function renderGarage() {
+  const focusKey = document.activeElement?.closest?.('[data-tip]')?.dataset.tip;   // la liste est refaite : on garde la place du clavier
   $('garageMoney').textContent = `${game.money} $`;
   $('garageBank').textContent = `${save.bank} $`;
+  $('garageStars').textContent = `${save.stars} ⭐`;
   $('repairList').innerHTML = Object.entries(PART_LABELS).map(([p, name]) => {
     const pct = Math.ceil(game.damage[p]), cost = Math.min(Math.ceil(game.damage[p] * upgradeFx.repair), game.money + save.bank);
     return `<div class="row"><span>${name} <b class="${Rules.damageColor(game.damage[p])}">${pct} %</b></span>`
       + `<button data-repair="${p}" ${cost ? '' : 'disabled'}>${pct ? `Réparer · ${cost} $` : 'Neuf'}</button></div>`;
   }).join('');
   renderShop($('garageShop'));
-  // Vehicles (#23) : stats, particularité, et Conduire / Acheter
-  const pct = k => k === 1 ? '' : `${k > 1 ? '+' : '−'}${Math.round(Math.abs(k - 1) * 100)} %`;
+  // Vehicles (#23) : aperçu, stats, et Conduire / Acheter
   $('vehicleList').innerHTML = Object.entries(Rules.VEHICLES).map(([id, v]) => {
-    const own = save.vehicles.includes(id);
-    const info = [v.speed !== 1 && `Vitesse ${pct(v.speed)}`, `${v.seats} place${v.seats > 1 ? 's' : ''}`, v.damage !== 1 && `Damage ×${v.damage}`, v.twist].filter(Boolean).join(' · ');
-    return `<div class="row"><span>${v.name} <small>${info}</small></span>` + (id === save.vehicle ? '<b>Au volant</b>'
-      : own ? `<button data-vehicle="${id}">Conduire</button>`
-      : `<button data-vehicle="${id}" ${Rules.buyVehicle(save, id, game.money) ? '' : 'disabled'}>Acheter · ${v.price} $${v.stars ? ` · ${v.stars} ⭐ requises` : ''}</button>`) + '</div>';
+    const own = save.vehicles.includes(id), driven = id === save.vehicle;
+    return `<div class="veh${own ? ' own' : ''}${driven ? ' drive' : ''}" tabindex="0" data-tip="v:${id}">`
+      + `<img src="${vehiclePreview(id)}" alt="">${own ? `<span class="tag">${driven ? 'Au volant' : 'À toi'}</span>`
+        : v.stars ? `<span class="tag ${save.stars < v.stars ? 'short' : 'need'}">${v.stars} ⭐ requises</span>` : ''}`
+      + `<span class="nm">${v.name}</span><span class="st">${vehicleStats(v)}</span>`
+      + (driven ? '<span class="badge">Au volant</span>'
+        : own ? `<button class="alt" data-vehicle="${id}">Conduire</button>`
+        : `<button data-vehicle="${id}" ${Rules.buyVehicle(save, id, game.money) ? '' : 'disabled'}>Acheter · ${priceTag(v.price)}</button>`)
+      + '</div>';
   }).join('');
+  if (previewRenderer) { previewRenderer.dispose(); previewRenderer.forceContextLoss(); previewRenderer = null; }
+  const el = focusKey && document.querySelector(`[data-tip="${focusKey}"]`);
+  if (el) (el.querySelector('button:not(:disabled)') || el).focus();
+  else if (tipFor) showTip(document.querySelector(`[data-tip="${tipFor.dataset.tip}"]`));
 }
 // liste des Upgrades du Garage : payés avec l'argent en poche puis la Bank, Stars en plus pour les niveaux du haut ; gardés pour les Runs suivants
 function renderShop(el) {
-  el.innerHTML = `<div class="row"><span>En poche : <b>${game.money} $</b> · Banque : <b>${save.bank} $</b></span><span>⭐ ${save.stars}</span></div>`
-    + Object.entries(Rules.UPGRADES).map(([id, u]) => {
-      const have = save.upgrades[id] || 0, lv = u.levels[have];
-      const req = u.requires && !save.upgrades[u.requires] ? ` <small>(${Rules.UPGRADES[u.requires].levels[0].name} requis)</small>` : '';
-      return `<div class="row"><span>${u.name} <small>${have}/${u.levels.length}</small>${req}</span>` + (lv
-        ? `<button data-buy="${id}" ${Rules.buyUpgrade(save, id, game.money) ? '' : 'disabled'}>${lv.name} · ${lv.cost} $${lv.stars ? ` + ${lv.stars} ⭐` : ''}</button>`
-        : '<b>Max</b>') + '</div>';
-    }).join('');
+  el.innerHTML = Object.entries(Rules.UPGRADES).map(([id, u]) => {
+    const have = save.upgrades[id] || 0, lv = u.levels[have];
+    const pips = u.levels.map((_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('');
+    const req = u.requires && !save.upgrades[u.requires] ? `<small class="short">${Rules.UPGRADES[u.requires].levels[0].name} requis</small>` : '';
+    return `<div class="up${lv ? '' : ' max'}" tabindex="0" data-tip="u:${id}"><span class="nm">${u.name}<span class="pips">${pips}</span>${req}</span>` + (lv
+      ? `<button data-buy="${id}" ${Rules.buyUpgrade(save, id, game.money) ? '' : 'disabled'}>${lv.name} · ${priceTag(lv.cost, lv.stars)}</button>`
+      : '<span class="badge">Max</span>') + '</div>';
+  }).join('');
 }
+// bulle d'aide : au survol ou au focus clavier, placée à côté de l'élément et gardée dans l'écran
+let tipFor = null;
+function showTip(el) {
+  const tip = $('tip');
+  tipFor = el;
+  if (!el) { tip.classList.remove('show'); return; }
+  const [kind, id] = el.dataset.tip.split(':');
+  tip.innerHTML = kind === 'u' ? upgradeTip(id) : vehicleTip(id);
+  tip.classList.add('show');
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, m = 8;
+  const x = r.right + m + w <= innerWidth - m ? r.right + m : r.left - m - w >= m ? r.left - m - w : r.left;
+  const y = x === r.left ? (r.bottom + m + h <= innerHeight - m ? r.bottom + m : r.top - m - h) : r.top;
+  tip.style.left = `${Math.max(m, Math.min(x, innerWidth - w - m))}px`;
+  tip.style.top = `${Math.max(m, Math.min(y, innerHeight - h - m))}px`;
+}
+for (const ev of ['mouseover', 'focusin']) $('garageScreen').addEventListener(ev, e => {
+  const el = e.target.closest('[data-tip]');
+  if (el !== tipFor && (el || ev === 'mouseover')) showTip(el);
+});
+$('garageScreen').addEventListener('mouseleave', () => showTip(null));
+$('garageScreen').addEventListener('focusout', e => { if (!e.relatedTarget) showTip(null); });
 $('garageLeave').onclick = leavePlace;
 // Bank (#19) : dépôt d'une partie ou de tout l'argent en poche
 function renderBank() {

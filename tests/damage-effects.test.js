@@ -16,6 +16,7 @@ test('damageDrive: Engine à 50 % → vitesse max −20 %, accélération −25 
 });
 
 test('damageDrive: Steering abîmée → le taxi tire à droite (braquage négatif), plus fort avec les Damage', () => {
+  assert.equal(Rules.damageDrive(dmg({ steering: 39 })).pull, 0, 'green steering does not pull');
   near(Rules.damageDrive(dmg({ steering: 50 })).pull, -0.125);
   near(Rules.damageDrive(dmg({ steering: 100 })).pull, -0.25);
 });

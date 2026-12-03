@@ -103,7 +103,7 @@ var Rules = {
   damageColor(pct) { return pct < 40 ? 'green' : pct < 75 ? 'yellow' : 'red'; },
 
   // #27 : effet de chaque Part sur la conduite à 100 % de Damage (proportionnel en dessous). Body : aucun effet sur la conduite, visuel seulement (bosses et fumée), cf. Part dans GLOSSARY.
-  // speed/accel (Engine), brake/reverse (Brakes) : perte relative ; pull : braquage permanent vers la droite (fraction du volant)
+  // speed/accel (Engine), brake/reverse (Brakes) : perte relative ; pull : braquage permanent vers la droite (fraction du volant), dès 40 % (jaune)
   // En rouge (≥ 75 %) s'ajoutent : coupures moteur (cutPerSec par seconde, cutTime s), braquage parasite ±wobble à vitesse,
   // ±brakePull au freinage
   DAMAGE_FX: { speed: 0.4, accel: 0.5, pull: 0.25, brake: 0.6, reverse: 0.5, cutPerSec: 0.35, cutTime: 0.6, wobble: 0.5, brakePull: 0.6 },
@@ -111,7 +111,7 @@ var Rules = {
   // multiplicateurs de conduite (1 = neuf) et braquage parasite permanent (< 0 : vers la droite)
   damageDrive(d) {
     const fx = Rules.DAMAGE_FX, e = d.engine / 100, b = d.brakes / 100;
-    return { speed: 1 - fx.speed * e, accel: 1 - fx.accel * e, brake: 1 - fx.brake * b, reverse: 1 - fx.reverse * b, pull: d.steering ? -fx.pull * d.steering / 100 : 0 };
+    return { speed: 1 - fx.speed * e, accel: 1 - fx.accel * e, brake: 1 - fx.brake * b, reverse: 1 - fx.reverse * b, pull: d.steering >= 40 ? -fx.pull * d.steering / 100 : 0 };   // pas de tirage en vert : on ne sent que ce que le HUD signale
   },
   // effets aléatoires du rouge ; r : tirage dans [0, 1) (Math.random() en jeu)
   // durée de coupure moteur qui commence pendant ce pas de dt secondes (0 : pas de coupure)

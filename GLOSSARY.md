@@ -75,7 +75,7 @@ What the player drives (tuk-tuk, petit taxi, grand taxi, ...). Bought in a **Gar
 _Avoid_: Car (traffic cars are not Vehicles), taxi when the type matters
 
 **Horn**:
-Free from the start; clears cars and pedestrians ahead. The Klaxon fou **Upgrade** makes it stronger.
+Free from the start; clears cars and pedestrians ahead. The Klaxon fou **Upgrade** makes it stronger: for 2.5 s, everything around the taxi gets out of its predicted path.
 _Avoid_: Honk (as a noun), klaxon (except the Upgrade name)
 
 **Near miss**:

@@ -467,6 +467,14 @@ var Rules = {
   // aides à la navigation selon save.upgrades.nav : 0 = point de la cible seul, 1 (GPS) = tracé sur la minimap, 2 (Flèche) = + flèche 3D
   navAids(level = 0) { return { route: level >= 1, arrow: level >= 2 }; },
 
+  // cible de navigation (#35) : picked = Client en attente choisi sur la grande carte (ou null), waiting = Clients encore
+  // en attente, aboard = nombre à bord -> 'pickup' (le choix gagne, même en Carpool, tant qu'il attend), 'drop'
+  // (destinations à bord), ou null ; un choix qui n'attend plus (monté, parti) est oublié
+  navTarget(picked, waiting, aboard) {
+    if (picked && waiting.includes(picked)) return 'pickup';
+    return aboard ? 'drop' : null;
+  },
+
   // Raccourcis sable (#22) : tracé GPS de points [départ, …, cible] ; along[i] = mètres de route du départ au point i,
   // straight[i] = mètres à vol d'oiseau du point i à la cible. -> indices des points d'où couper par le sable jusqu'à
   // la cible (à sandV m/s) est plus rapide que la route (à roadV m/s), le plus rapide d'abord ; [] : garder la route
